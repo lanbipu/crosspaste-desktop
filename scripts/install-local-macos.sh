@@ -19,8 +19,14 @@
 #     dependency downloads are retried on flaky networks.
 #   * The result is signed (no hardened runtime) for local use with the fixed
 #     identity from scripts/create-local-codesign-identity.sh, so the Accessibility
-#     and keychain grants survive reinstalls. Without it the bundle is ad-hoc
-#     signed, and every reinstall needs both granted again.
+#     grant survives reinstalls. Without it the bundle is ad-hoc signed, and every
+#     reinstall needs it granted again.
+#   * A self-signed build has no Team ID, so the keychain trusts it by cdhash, which
+#     changes on every build. The bundle therefore sets
+#     -Dcrosspaste.localSecretStore=file: the AES key that encrypts secure.data moves
+#     from the keychain to encrypt/secure.key (mode 0600) on first launch (one last
+#     keychain prompt), so later reinstalls don't prompt. Any process running as this
+#     user can read that file.
 #
 # Usage: scripts/install-local-macos.sh [--no-launch] [--skip-build]
 #   --no-launch   install but do not start the app
@@ -49,7 +55,7 @@ for arg in "$@"; do
         --no-launch) LAUNCH=0 ;;
         --skip-build) SKIP_BUILD=1 ;;
         -h | --help)
-            sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -224,6 +230,11 @@ chmod -R u+w "$STAGE"
 rm -rf "$STAGE/Contents/runtime/Contents/Home/"{jmods,include,demo,man}
 mkdir -p "$STAGE/Contents/app/runtime/Contents/Home/lib"
 cp "$LIBCRYPTO" "$STAGE/Contents/app/runtime/Contents/Home/lib/"
+APP_CFG="$STAGE/Contents/app/crosspaste.cfg"
+[ -f "$APP_CFG" ] || die "$APP_CFG not found"
+grep -q '^\[JavaOptions\]$' "$APP_CFG" || die "no [JavaOptions] section in $APP_CFG"
+grep -q 'crosspaste.localSecretStore=' "$APP_CFG" ||
+    echo 'java-options=-Dcrosspaste.localSecretStore=file' >> "$APP_CFG"
 xattr -cr "$STAGE"
 SIGN_IDENTITY="${CODESIGN_IDENTITY:-CrossPaste Local}"
 if [ "$SIGN_IDENTITY" != "-" ] &&

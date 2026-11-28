@@ -4,7 +4,6 @@ import com.crosspaste.app.AppFileType
 import com.crosspaste.app.AppInfo
 import com.crosspaste.db.secure.SecureIO
 import com.crosspaste.path.AppPathProvider
-import com.crosspaste.platform.macos.MacosKeychainHelper
 import com.crosspaste.presist.FilePersist
 import com.crosspaste.utils.CryptographyUtils
 import com.crosspaste.utils.EncryptUtils
@@ -13,15 +12,19 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.runBlocking
 
 class MacosSecureStoreFactory(
-    private val appInfo: AppInfo,
+    appInfo: AppInfo,
     appPathProvider: AppPathProvider,
     private val secureKeyPairSerializer: SecureKeyPairSerializer,
     private val secureIO: SecureIO,
+    private val secretKeyStore: MacosSecretKeyStore =
+        MacosSecretKeyStore.create(
+            service = "crosspaste-${getAppEnvUtils().getCurrentAppEnv().name}-${appInfo.appInstanceId}",
+            account = appInfo.userName,
+            appPathProvider = appPathProvider,
+        ),
 ) : SecureStoreFactory {
 
     private val logger = KotlinLogging.logger {}
-
-    private val appEnvUtils = getAppEnvUtils()
 
     private val filePersist =
         FilePersist.createOneFilePersist(
@@ -30,14 +33,14 @@ class MacosSecureStoreFactory(
 
     override fun createSecureStore(): SecureStore =
         runBlocking {
-            val service = "crosspaste-${appEnvUtils.getCurrentAppEnv().name}-${appInfo.appInstanceId}"
+            logger.info { "Secret key store: ${secretKeyStore::class.simpleName}" }
             val file = filePersist.path.toFile()
             if (file.exists()) {
                 logger.info { "Found secureKeyPair encrypt file" }
                 val bytes = file.readBytes()
-                val password = MacosKeychainHelper.getPassword(service, appInfo.userName)
+                val password = secretKeyStore.read()
                 password?.let {
-                    logger.info { "Found password in keychain by $service ${appInfo.userName}" }
+                    logger.info { "Found secret key" }
                     runCatching {
                         val secretKey = EncryptUtils.stringToSecretKey(it)
                         val decryptData = EncryptUtils.decryptData(secretKey, bytes)
@@ -58,20 +61,16 @@ class MacosSecureStoreFactory(
             logger.info { "Generate secureKeyPair" }
             val secureKeyPair = CryptographyUtils.generateSecureKeyPair()
             val data = secureKeyPairSerializer.encodeSecureKeyPair(secureKeyPair)
-            val password = MacosKeychainHelper.getPassword(service, appInfo.userName)
+            val password = secretKeyStore.read()
 
             val secretKey =
                 password?.let {
-                    logger.info { "Found password in keychain by $service ${appInfo.userName}" }
+                    logger.info { "Found secret key" }
                     EncryptUtils.stringToSecretKey(it)
                 } ?: run {
-                    logger.info { "Not found password in keychain by $service ${appInfo.userName}" }
+                    logger.info { "Not found secret key, generate one" }
                     val secretKey = EncryptUtils.generateAESKey()
-                    MacosKeychainHelper.setPassword(
-                        service,
-                        appInfo.userName,
-                        EncryptUtils.secretKeyToString(secretKey),
-                    )
+                    secretKeyStore.write(EncryptUtils.secretKeyToString(secretKey))
                     secretKey
                 }
             val encryptData = EncryptUtils.encryptData(secretKey, data)
