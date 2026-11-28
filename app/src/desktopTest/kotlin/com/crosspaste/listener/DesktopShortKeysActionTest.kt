@@ -61,7 +61,7 @@ class DesktopShortKeysActionTest {
 
         private val shortcutKeys =
             mockk<ShortcutKeys> {
-                every { shortcutKeysCore } returns MutableStateFlow(ShortcutKeysCore({}, emptyMap()))
+                every { shortcutKeysCore } returns MutableStateFlow(ShortcutKeysCore({ false }, emptyMap()))
             }
 
         val pasteboardService = mockk<PasteboardService>()

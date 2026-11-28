@@ -79,14 +79,18 @@ class DesktopShortcutKeysLoader(
                         eventCheck(event)
                     }.let { match ->
                         if (match) {
-                            if (entry.key in reservedConflictKeys) {
-                                return@EventConsumer
+                            // The paste keystroke is the one CrossPaste simulates: it must
+                            // always reach the app it is pasting into
+                            if (entry.key == DesktopShortcutKeys.PASTE || entry.key in reservedConflictKeys) {
+                                return@EventConsumer false
                             }
+                            val withhold = shortcutKeysAction.withholdsKeystroke(entry.key)
                             shortcutKeysAction.action(entry.key, event)
-                            return@EventConsumer
+                            return@EventConsumer withhold
                         }
                     }
             }
+            false
         }
     }
 

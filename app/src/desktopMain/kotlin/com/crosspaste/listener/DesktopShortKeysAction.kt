@@ -65,6 +65,16 @@ class DesktopShortKeysAction(
         }
     }
 
+    override fun withholdsKeystroke(actionName: String): Boolean =
+        when (actionName) {
+            // Usually bound to a bare Esc, which other apps need: take it only while a
+            // CrossPaste window is the one it is meant for.
+            HIDE_WINDOW ->
+                appWindowManager.getCurrentSearchWindowInfo().show ||
+                    appWindowManager.mainComposeWindow?.isFocused == true
+            else -> true
+        }
+
     private fun mainRunAction(
         actionName: String,
         actionLogMessage: String,

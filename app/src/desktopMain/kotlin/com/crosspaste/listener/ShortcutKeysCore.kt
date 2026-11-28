@@ -32,5 +32,6 @@ fun List<KeyboardKey>.sameShortcutAs(other: List<KeyboardKey>): Boolean {
 
 fun interface EventConsumer<T> {
 
-    fun accept(event: T)
+    /** Returns whether the event was taken by a shortcut and should not reach other apps. */
+    fun accept(event: T): Boolean
 }

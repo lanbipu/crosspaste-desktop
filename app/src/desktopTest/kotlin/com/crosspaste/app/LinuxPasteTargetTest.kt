@@ -28,7 +28,7 @@ class LinuxPasteTargetTest {
             }
         val shortcutKeys =
             mockk<ShortcutKeys> {
-                every { shortcutKeysCore } returns MutableStateFlow(ShortcutKeysCore({}, emptyMap()))
+                every { shortcutKeysCore } returns MutableStateFlow(ShortcutKeysCore({ false }, emptyMap()))
             }
         val manager =
             spyk(

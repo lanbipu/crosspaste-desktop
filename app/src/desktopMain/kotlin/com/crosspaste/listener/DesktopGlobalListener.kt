@@ -3,10 +3,12 @@ package com.crosspaste.listener
 import com.crosspaste.app.DesktopAppLaunchState
 import com.crosspaste.notification.MessageType
 import com.crosspaste.notification.NotificationManager
+import com.crosspaste.platform.Platform
 import com.crosspaste.utils.getSystemProperty
 import com.github.kwhat.jnativehook.GlobalScreen
 import com.github.kwhat.jnativehook.NativeHookException
 import com.github.kwhat.jnativehook.NativeHookException.DARWIN_AXAPI_DISABLED
+import com.github.kwhat.jnativehook.dispatcher.VoidDispatchService
 import com.github.kwhat.jnativehook.keyboard.NativeKeyListener
 import com.github.kwhat.jnativehook.mouse.NativeMouseListener
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -16,6 +18,7 @@ class DesktopGlobalListener(
     private val shortcutKeysListener: NativeKeyListener,
     private val mouseListener: NativeMouseListener,
     private val notificationManager: NotificationManager,
+    private val platform: Platform,
 ) : GlobalListener {
 
     private val logger = KotlinLogging.logger {}
@@ -28,6 +31,13 @@ class DesktopGlobalListener(
         if (systemProperty.get("globalListener", false.toString()).toBoolean()) {
             runCatching {
                 if (appLaunchState.accessibilityPermissions && !isRegistered()) {
+                    if (platform.isMacos()) {
+                        // Run listeners on the hook thread, before the event goes on, so a
+                        // shortcut can keep its keystroke from the focused app as a system
+                        // hotkey does (NativeEventWithholder). Listeners only record state
+                        // and hand work to coroutines, so input is not held up.
+                        GlobalScreen.setEventDispatcher(VoidDispatchService())
+                    }
                     GlobalScreen.registerNativeHook()
                     GlobalScreen.addNativeKeyListener(shortcutKeysListener)
                     GlobalScreen.addNativeMouseListener(mouseListener)
