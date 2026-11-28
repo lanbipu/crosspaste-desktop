@@ -13,12 +13,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.text.style.TextOverflow
 import com.crosspaste.i18n.GlobalCopywriter
 import com.crosspaste.paste.item.PasteItem
 import com.crosspaste.paste.item.PasteItemReader
 import com.crosspaste.ui.LocalThemeState
 import com.crosspaste.ui.paste.PasteDataScope
 import com.crosspaste.ui.theme.AppUISize.small2X
+import com.crosspaste.ui.theme.DesktopAppUIFont.sidePasteTextStyle
 import com.crosspaste.utils.ColorAccessibility
 import com.crosspaste.utils.cpuDispatcher
 import com.mohamedrejeb.richeditor.annotation.ExperimentalRichTextApi
@@ -92,6 +94,10 @@ fun PasteDataScope.RichTextSidePreviewView(
         RichText(
             color = richTextColor,
             state = preview?.richTextState ?: emptyState,
+            // Same 13sp body as plain-text cards; HTML headings keep their relative (em) sizes.
+            style = sidePasteTextStyle,
+            maxLines = 10,
+            overflow = TextOverflow.Ellipsis,
             modifier =
                 Modifier
                     .fillMaxSize()
