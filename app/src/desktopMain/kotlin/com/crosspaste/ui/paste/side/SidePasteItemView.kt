@@ -41,6 +41,7 @@ import com.crosspaste.paste.PasteData
 import com.crosspaste.paste.TransferableProducer
 import com.crosspaste.paste.pasteWriteScope
 import com.crosspaste.ui.LocalDesktopAppSizeValueState
+import com.crosspaste.ui.base.DragOutTracker
 import com.crosspaste.ui.base.PasteContextMenuView
 import com.crosspaste.ui.base.thresholdDragAndDropSource
 import com.crosspaste.ui.paste.PasteDataScope
@@ -63,6 +64,7 @@ fun PasteDataScope.SidePasteItemView(
     val configManager = koinInject<CommonConfigManager>()
     val pasteMenuService = koinInject<DesktopPasteMenuService>()
     val pasteProducer = koinInject<TransferableProducer>()
+    val dragOutTracker = koinInject<DragOutTracker>()
 
     val appSizeValue = LocalDesktopAppSizeValueState.current
 
@@ -92,6 +94,7 @@ fun PasteDataScope.SidePasteItemView(
                         }
                     },
                 ) { offset ->
+                    dragOutTracker.onDragStarted()
                     DragAndDropTransferData(
                         transferable =
                             DragAndDropTransferable(
@@ -111,7 +114,8 @@ fun PasteDataScope.SidePasteItemView(
                                 DragAndDropTransferAction.Copy,
                             ),
                         dragDecorationOffset = offset,
-                        onTransferCompleted = {},
+                        // Called when the drop lands or the drag is cancelled (Esc included)
+                        onTransferCompleted = { dragOutTracker.onDragEnded() },
                     )
                 }.size(appSizeValue.sidePasteSize)
                 .clip(small3XRoundedCornerShape)

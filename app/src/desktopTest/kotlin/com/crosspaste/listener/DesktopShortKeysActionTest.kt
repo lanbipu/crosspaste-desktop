@@ -10,6 +10,7 @@ import com.crosspaste.paste.item.PasteItem
 import com.crosspaste.paste.item.TextPasteItem
 import com.crosspaste.platform.Platform
 import com.crosspaste.test.IntegrationTest
+import com.crosspaste.ui.base.DragOutTracker
 import com.crosspaste.ui.model.PasteSelectionViewModel
 import com.crosspaste.utils.getJsonUtils
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent
@@ -109,6 +110,7 @@ class DesktopShortKeysActionTest {
                     pasteboardService = pasteboardService,
                     pasteDao = mockk(relaxed = true),
                     pasteSelectionViewModel = pasteSelectionViewModel,
+                    dragOutTracker = DragOutTracker(),
                 )
         }
     }

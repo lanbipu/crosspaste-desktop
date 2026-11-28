@@ -54,6 +54,8 @@ interface MacosApi : Library {
 
     fun isApplicationActive(): Int
 
+    fun activateApplication()
+
     fun isPointerOnStatusItem(): Int
 
     fun isFullScreenAppOnDisplay(

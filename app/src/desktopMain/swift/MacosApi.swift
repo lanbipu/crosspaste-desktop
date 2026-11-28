@@ -701,6 +701,14 @@ public func bringToFront(windowTitle: UnsafePointer<CChar>, showDockIcon: Int32)
     }
 }
 
+// Makes this app the one keys go to without bringing any of its windows forward.
+@_cdecl("activateApplication")
+public func activateApplication() {
+    DispatchQueue.main.async {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+}
+
 @_cdecl("setDockIconVisibility")
 public func setDockIconVisibility(showDockIcon: Int32, restoreActivation: Int32) {
     DispatchQueue.main.async {

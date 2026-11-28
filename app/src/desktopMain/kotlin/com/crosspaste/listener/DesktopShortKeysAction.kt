@@ -21,6 +21,7 @@ import com.crosspaste.paste.CurrentPaste
 import com.crosspaste.paste.PasteWriteScope
 import com.crosspaste.paste.PasteboardService
 import com.crosspaste.paste.item.PasteText
+import com.crosspaste.ui.base.DragOutTracker
 import com.crosspaste.ui.model.PasteSelectionViewModel
 import com.crosspaste.utils.GlobalCoroutineScope.mainCoroutineDispatcher
 import com.crosspaste.utils.ioDispatcher
@@ -39,6 +40,7 @@ class DesktopShortKeysAction(
     private val pasteboardService: PasteboardService,
     private val pasteDao: PasteDao,
     private val pasteSelectionViewModel: PasteSelectionViewModel,
+    private val dragOutTracker: DragOutTracker,
 ) : ShortcutKeysAction {
 
     private val logger = KotlinLogging.logger {}
@@ -70,8 +72,15 @@ class DesktopShortKeysAction(
             // Usually bound to a bare Esc, which other apps need: take it only while a
             // CrossPaste window is the one it is meant for.
             HIDE_WINDOW ->
-                appWindowManager.getCurrentSearchWindowInfo().show ||
-                    appWindowManager.mainComposeWindow?.isFocused == true
+                if (dragOutTracker.isDragging) {
+                    // A drag out of a CrossPaste window owns Esc: the drag session cancels on
+                    // it. Let it through while CrossPaste receives keys; once another app has
+                    // the foreground, keep it from that app and send it on (hideWindow)
+                    !appWindowManager.isAppActive()
+                } else {
+                    appWindowManager.getCurrentSearchWindowInfo().show ||
+                        appWindowManager.mainComposeWindow?.isFocused == true
+                }
             else -> true
         }
 
@@ -138,6 +147,21 @@ class DesktopShortKeysAction(
     }
 
     private fun hideWindow() {
+        // Esc during a drag cancels the drag and leaves the window where it is
+        if (dragOutTracker.isDragging) {
+            if (!appWindowManager.isAppActive()) {
+                mainRunAction(
+                    actionName = "EscapeDragOut",
+                    actionLogMessage = "Send Esc to the drag out of CrossPaste",
+                ) {
+                    // The Esc press was withheld, and the listener withholds any press of a
+                    // key whose release it still waits for: let go of it before sending Esc
+                    awaitShortcutReleased()
+                    appWindowManager.sendEscapeToDragOut { dragOutTracker.isDragging }
+                }
+            }
+            return
+        }
         mainRunAction(
             actionName = "HideWindow",
             actionLogMessage = "Hide window",
