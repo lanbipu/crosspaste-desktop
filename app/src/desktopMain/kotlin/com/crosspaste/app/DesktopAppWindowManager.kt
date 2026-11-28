@@ -446,6 +446,37 @@ abstract class DesktopAppWindowManager(
      */
     protected open fun concealSearchWindow(): Duration = Duration.ZERO
 
+    /** Brings back a search window that was concealed but is still meant to show. */
+    protected open fun restoreSearchWindow() {}
+
+    @Volatile
+    private var concealingSearchWindowInfo: WindowInfo? = null
+
+    /**
+     * Hides the search window once its close animation ends, for a close that does not
+     * need the window to keep focus meanwhile, such as a click outside it. When the
+     * window is shown again before the animation ends, it is restored instead. Repeated
+     * calls for the same appearance (several focus rechecks) run the close once.
+     */
+    suspend fun concealAndHideSearchWindow() {
+        val appearance = _searchWindowInfo.value
+        if (!appearance.show || concealingSearchWindowInfo === appearance) return
+        concealingSearchWindowInfo = appearance
+        try {
+            delay(concealSearchWindow())
+        } finally {
+            if (concealingSearchWindowInfo === appearance) {
+                concealingSearchWindowInfo = null
+            }
+        }
+        val current = _searchWindowInfo.value
+        if (current === appearance) {
+            hideSearchWindow()
+        } else if (current.show) {
+            restoreSearchWindow()
+        }
+    }
+
     protected abstract suspend fun returnFocusToPreviousApp()
 
     suspend fun switchSearchWindow(

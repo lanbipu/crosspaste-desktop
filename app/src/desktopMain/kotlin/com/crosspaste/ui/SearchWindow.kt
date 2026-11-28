@@ -39,6 +39,7 @@ import com.crosspaste.ui.DesktopDisplayScale.toWindowUnits
 import com.crosspaste.ui.model.PasteSelectionViewModel
 import com.crosspaste.ui.search.side.SideSearchWindowContent
 import com.crosspaste.ui.theme.ThemeDetector
+import com.crosspaste.utils.GlobalCoroutineScope.mainCoroutineDispatcher
 import com.crosspaste.utils.cpuDispatcher
 import com.github.kwhat.jnativehook.GlobalScreen
 import com.github.kwhat.jnativehook.mouse.NativeMouseEvent
@@ -50,6 +51,7 @@ import com.sun.jna.platform.win32.WinDef
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.awt.Desktop
@@ -358,7 +360,8 @@ fun SearchWindow(windowIcon: Painter?) {
                             logger.info {
                                 "Search window lost focus after macOS focus recheck: source=$source, session=$sessionId"
                             }
-                            appWindowManager.hideSearchWindow()
+                            // Focus is already elsewhere, so the window can close with its animation
+                            mainCoroutineDispatcher.launch { appWindowManager.concealAndHideSearchWindow() }
                         },
                     )
                 }

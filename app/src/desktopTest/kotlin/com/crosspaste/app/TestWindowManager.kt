@@ -57,6 +57,12 @@ class TestWindowManager(
 
     var concealDuration: Duration = Duration.ZERO
 
+    var restoreCount = 0
+
+    override fun restoreSearchWindow() {
+        restoreCount++
+    }
+
     override fun concealSearchWindow(): Duration {
         concealedWhileShown += getCurrentSearchWindowInfo().show
         return concealDuration

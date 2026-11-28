@@ -180,6 +180,45 @@ class AppWindowManagerTest {
         }
 
     @Test
+    fun `focus-loss close hides the window after the conceal animation`() =
+        runTest {
+            val windowManager = createWindowManager()
+            windowManager.concealDuration = 120.milliseconds
+            windowManager.showSearchWindow(WindowTrigger.SHORTCUT)
+
+            val close = launch { windowManager.concealAndHideSearchWindow() }
+            // A second focus recheck for the same appearance must not start another close
+            val repeat = launch { windowManager.concealAndHideSearchWindow() }
+            advanceTimeBy(119.milliseconds)
+            runCurrent()
+            assertTrue(windowManager.getCurrentSearchWindowInfo().show)
+            repeat.join()
+
+            advanceTimeBy(1.milliseconds)
+            close.join()
+            assertFalse(windowManager.getCurrentSearchWindowInfo().show)
+            assertEquals(listOf(true), windowManager.concealedWhileShown)
+            assertEquals(0, windowManager.restoreCount)
+        }
+
+    @Test
+    fun `reshowing during the conceal animation restores the window instead of hiding it`() =
+        runTest {
+            val windowManager = createWindowManager()
+            windowManager.concealDuration = 120.milliseconds
+            windowManager.showSearchWindow(WindowTrigger.SHORTCUT)
+
+            val close = launch { windowManager.concealAndHideSearchWindow() }
+            advanceTimeBy(60.milliseconds)
+            runCurrent()
+            windowManager.showSearchWindow(WindowTrigger.TRAY_ICON)
+            close.join()
+
+            assertTrue(windowManager.getCurrentSearchWindowInfo().show)
+            assertEquals(1, windowManager.restoreCount)
+        }
+
+    @Test
     fun `preview does not take ownership of an interactive search window`() {
         val windowManager = createWindowManager()
 

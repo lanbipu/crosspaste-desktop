@@ -210,6 +210,14 @@ class MacAppWindowManager(
         return MacSearchWindowMotion.CONCEAL_DURATION
     }
 
+    override fun restoreSearchWindow() {
+        val window = searchComposeWindow ?: return
+        val info = getCurrentSearchWindowInfo()
+        if (info.show) {
+            MacSearchWindowMotion.reveal(window, info.state)
+        }
+    }
+
     override suspend fun returnFocusToPreviousApp() {
         MacAppUtils.searchToBack(prevMacAppInfo.value?.bundleIdentifier ?: "")
     }
