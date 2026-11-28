@@ -40,6 +40,7 @@ import com.crosspaste.ui.NavigationManager
 import com.crosspaste.ui.ScreenProvider
 import com.crosspaste.ui.base.DesktopNotificationManager
 import com.crosspaste.ui.base.DesktopUISupport
+import com.crosspaste.ui.base.DragOutTracker
 import com.crosspaste.ui.base.MenuHelper
 import com.crosspaste.ui.base.SmartImageDisplayStrategy
 import com.crosspaste.ui.base.UISupport
@@ -85,12 +86,13 @@ fun desktopUiModule(): Module =
         // region Input & listeners
         single<ActiveGraphicsDevice> { get<DesktopAppSize>() }
         single<DesktopShortcutKeysListener> { DesktopShortcutKeysListener(get(), get()) }
+        single<DragOutTracker> { DragOutTracker() }
         single<GlobalListener> { DesktopGlobalListener(get(), get(), get(), get(), get()) }
         single<NativeKeyListener> { get<DesktopShortcutKeysListener>() }
         single<NativeMouseListener> { get<DesktopAppSize>() }
         single<ShortcutKeys> { DesktopShortcutKeys(get(), get(), get()) }
         single<ShortcutKeysAction> {
-            DesktopShortKeysAction(get(), get(), lazy { get() }, get(), get(), get(), get(), get(), get())
+            DesktopShortKeysAction(get(), get(), lazy { get() }, get(), get(), get(), get(), get(), get(), get())
         }
         single<ShortcutKeysListener> { get<DesktopShortcutKeysListener>() }
         single<ShortcutKeysLoader> { DesktopShortcutKeysLoader(get(), get()) }

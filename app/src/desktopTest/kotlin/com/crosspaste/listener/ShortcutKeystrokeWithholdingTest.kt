@@ -4,7 +4,10 @@ import com.crosspaste.app.DesktopAppWindowManager
 import com.crosspaste.app.WindowInfo
 import com.crosspaste.app.WindowTrigger
 import com.crosspaste.platform.Platform
+import com.crosspaste.ui.base.DragOutTracker
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,18 +125,21 @@ class ShortcutKeystrokeWithholdingTest {
         assertEquals(emptyList(), action.actions)
     }
 
-    private fun desktopAction(appWindowManager: DesktopAppWindowManager) =
-        DesktopShortKeysAction(
-            appFileChooser = mockk(relaxed = true),
-            appWindowManager = appWindowManager,
-            lazyShortcutKeysListener = lazyOf(mockk(relaxed = true)),
-            configManager = mockk(relaxed = true),
-            currentPaste = mockk(relaxed = true),
-            notificationManager = mockk(relaxed = true),
-            pasteboardService = mockk(relaxed = true),
-            pasteDao = mockk(relaxed = true),
-            pasteSelectionViewModel = mockk(relaxed = true),
-        )
+    private fun desktopAction(
+        appWindowManager: DesktopAppWindowManager,
+        dragOutTracker: DragOutTracker = DragOutTracker(),
+    ) = DesktopShortKeysAction(
+        appFileChooser = mockk(relaxed = true),
+        appWindowManager = appWindowManager,
+        lazyShortcutKeysListener = lazyOf(mockk(relaxed = true)),
+        configManager = mockk(relaxed = true),
+        currentPaste = mockk(relaxed = true),
+        notificationManager = mockk(relaxed = true),
+        pasteboardService = mockk(relaxed = true),
+        pasteDao = mockk(relaxed = true),
+        pasteSelectionViewModel = mockk(relaxed = true),
+        dragOutTracker = dragOutTracker,
+    )
 
     private fun windowManager(searchShown: Boolean): DesktopAppWindowManager =
         mockk(relaxed = true) {
@@ -148,6 +154,36 @@ class ShortcutKeystrokeWithholdingTest {
             desktopAction(windowManager(searchShown = false)).withholdsKeystroke(DesktopShortcutKeys.HIDE_WINDOW),
         )
         assertTrue(desktopAction(windowManager(searchShown = true)).withholdsKeystroke(DesktopShortcutKeys.HIDE_WINDOW))
+    }
+
+    @Test
+    fun `Esc reaches a drag out of the search window so the drag can cancel`() {
+        val tracker = DragOutTracker()
+        val windowManager = windowManager(searchShown = true)
+        every { windowManager.isAppActive() } returns true
+        val action = desktopAction(windowManager, tracker)
+
+        tracker.onDragStarted()
+        assertFalse(action.withholdsKeystroke(DesktopShortcutKeys.HIDE_WINDOW))
+
+        tracker.onDragEnded()
+        assertTrue(action.withholdsKeystroke(DesktopShortcutKeys.HIDE_WINDOW))
+    }
+
+    @Test
+    fun `Esc during a drag is kept from the app in front and sent on to the drag`() {
+        val tracker = DragOutTracker()
+        val windowManager = windowManager(searchShown = true)
+        every { windowManager.isAppActive() } returns false
+        coEvery { windowManager.sendEscapeToDragOut(any()) } returns true
+        val action = desktopAction(windowManager, tracker)
+
+        tracker.onDragStarted()
+        assertTrue(action.withholdsKeystroke(DesktopShortcutKeys.HIDE_WINDOW))
+
+        action.action(DesktopShortcutKeys.HIDE_WINDOW, press(NativeKeyEvent.VC_ESCAPE))
+        coVerify(timeout = 2_000) { windowManager.sendEscapeToDragOut(any()) }
+        coVerify(exactly = 0) { windowManager.dismissSearchWindow(any()) }
     }
 
     @Test

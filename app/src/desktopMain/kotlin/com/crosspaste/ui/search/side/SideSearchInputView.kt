@@ -1,11 +1,12 @@
 package com.crosspaste.ui.search.side
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,19 +15,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults.iconButtonColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,15 +40,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.More_horiz
 import com.composables.icons.materialsymbols.rounded.Search
-import com.composables.icons.materialsymbols.rounded.Settings
 import com.composables.icons.materialsymbols.rounded.System_update
 import com.composables.icons.materialsymbols.rounded.Undo
 import com.crosspaste.app.AppUpdateService
@@ -65,7 +64,6 @@ import com.crosspaste.ui.LocalDesktopAppSizeValueState
 import com.crosspaste.ui.LocalSearchWindowInfoState
 import com.crosspaste.ui.NavigationManager
 import com.crosspaste.ui.Settings
-import com.crosspaste.ui.base.CustomTextField
 import com.crosspaste.ui.base.GeneralIconButton
 import com.crosspaste.ui.base.MenuHelper
 import com.crosspaste.ui.base.TutorialButton
@@ -75,22 +73,19 @@ import com.crosspaste.ui.model.PasteSearchViewModel
 import com.crosspaste.ui.model.PasteSelectionViewModel
 import com.crosspaste.ui.model.RequestFocus
 import com.crosspaste.ui.model.RequestOpenSettings
-import com.crosspaste.ui.search.QuickPasteView
 import com.crosspaste.ui.search.SearchTrailingIcon
 import com.crosspaste.ui.search.keyboardHighlightRing
-import com.crosspaste.ui.theme.AppUIColors
-import com.crosspaste.ui.theme.AppUIFont
 import com.crosspaste.ui.theme.AppUISize.large
 import com.crosspaste.ui.theme.AppUISize.large2X
 import com.crosspaste.ui.theme.AppUISize.small
-import com.crosspaste.ui.theme.AppUISize.small2X
 import com.crosspaste.ui.theme.AppUISize.tiny
 import com.crosspaste.ui.theme.AppUISize.tiny2X
 import com.crosspaste.ui.theme.AppUISize.tiny2XRoundedCornerShape
 import com.crosspaste.ui.theme.AppUISize.tiny3XRoundedCornerShape
-import com.crosspaste.ui.theme.AppUISize.tinyRoundedCornerShape
+import com.crosspaste.ui.theme.AppUISize.xLarge
 import com.crosspaste.ui.theme.AppUISize.xxLarge
 import com.crosspaste.ui.theme.AppUISize.zero
+import com.crosspaste.ui.theme.DesktopAppUIFont
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -118,6 +113,7 @@ fun SideSearchInputView() {
     val searchWindowInfo = LocalSearchWindowInfoState.current
 
     val inputSearch by pasteSearchViewModel.inputSearch.collectAsState()
+    val searchBaseParams by pasteSearchViewModel.searchBaseParams.collectAsState()
 
     // Local field state so the caret position is known; the view model still owns the text
     var searchFieldValue by remember { mutableStateOf(TextFieldValue(inputSearch)) }
@@ -132,8 +128,6 @@ fun SideSearchInputView() {
         )
     }
 
-    val prevAppName by appWindowManager.getPrevAppName().collectAsState(null)
-
     val config by configManager.config.collectAsState()
 
     val firstLaunchCompleted by appLaunch.firstLaunchCompleted.collectAsState()
@@ -143,6 +137,22 @@ fun SideSearchInputView() {
     val searchFocusRequester = remember { FocusRequester() }
     val settingsFocusRequester = remember { FocusRequester() }
     val focusedElement by pasteSelectionViewModel.focusedElement.collectAsState()
+
+    // Asked for explicitly (magnifier click, keyboard move into the field). The field also
+    // holds focus at rest, as the window hands focus back to it on every show, so focus
+    // alone must not open it; typing does, through the text.
+    var searchOpened by remember { mutableStateOf(false) }
+
+    LaunchedEffect(focusedElement) {
+        if (focusedElement != FocusedElement.SEARCH_INPUT && focusedElement != FocusedElement.TYPE_FILTER) {
+            searchOpened = false
+        }
+    }
+
+    fun openSearch() {
+        searchOpened = true
+        searchFocusRequester.requestFocus()
+    }
 
     val scope = rememberCoroutineScope()
 
@@ -157,6 +167,7 @@ fun SideSearchInputView() {
     LaunchedEffect(searchWindowInfo.show) {
         if (searchWindowInfo.show) {
             pasteSearchViewModel.resetSearch()
+            searchOpened = false
         }
     }
 
@@ -171,7 +182,7 @@ fun SideSearchInputView() {
     LaunchedEffect(Unit) {
         pasteSelectionViewModel.uiEvent.collect { event ->
             when (event) {
-                RequestFocus(FocusedElement.SEARCH_INPUT) -> searchFocusRequester.requestFocus()
+                RequestFocus(FocusedElement.SEARCH_INPUT) -> openSearch()
                 RequestFocus(FocusedElement.SETTINGS) -> settingsFocusRequester.requestFocus()
                 RequestOpenSettings -> openSettings()
             }
@@ -182,7 +193,10 @@ fun SideSearchInputView() {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .height(appSizeValue.sideSearchTopBarHeight),
+                .height(appSizeValue.sideSearchTopBarHeight)
+                // Paste-style layout: controls sit near the top edge and leave a wider
+                // gap above the card row (8 + 32 + 24 = 64)
+                .padding(top = tiny, bottom = xLarge),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -194,24 +208,8 @@ fun SideSearchInputView() {
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            prevAppName?.let {
-                Text(
-                    text = "${copywriter.getText("paste_to")} $it",
-                    style =
-                        AppUIFont.tipsTextStyle.copy(
-                            color =
-                                MaterialTheme.colorScheme.contentColorFor(
-                                    AppUIColors.generalBackground,
-                                ),
-                        ),
-                )
-                Spacer(modifier = Modifier.width(tiny))
-                QuickPasteView()
-            }
-
-            // Keep QuickPasteView on the left; push the tutorial / update
-            // affordances to the right end so they sit next to the centered
-            // search box instead of crowding it.
+            // Push the tutorial / update affordances to the right end so they sit next
+            // to the centered search box instead of crowding it.
             Spacer(modifier = Modifier.weight(1f))
 
             if (firstLaunchCompleted && config.showTutorial) {
@@ -250,71 +248,83 @@ fun SideSearchInputView() {
             }
         }
 
-        CustomTextField(
+        // Paste-style search: at rest only a gray magnifier; the field opens up with a light
+        // fill once asked for, typed into or filtered by type.
+        val searchExpanded =
+            searchOpened ||
+                focusedElement == FocusedElement.TYPE_FILTER ||
+                searchFieldValue.text.isNotEmpty() ||
+                searchBaseParams.pasteTypeList.isNotEmpty()
+        // The type filter only shows inside the opened field; the key map steps over it otherwise
+        SideEffect { pasteSelectionViewModel.updateTypeFilterVisible(searchExpanded) }
+        val searchFieldWidth by animateDpAsState(if (searchExpanded) searchFieldExpandedWidth else zero)
+        val searchFill by animateColorAsState(
+            if (searchExpanded) SearchBarStyle.activeFill else Color.Transparent,
+        )
+        val searchTextStyle =
+            DesktopAppUIFont.sideSearchInputTextStyle.copy(color = MaterialTheme.colorScheme.onSurface)
+
+        Row(
             modifier =
                 Modifier
-                    .fillMaxHeight()
-                    .padding(vertical = small2X)
-                    .widthIn(min = 600.dp, max = 800.dp)
-                    .clip(tinyRoundedCornerShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .focusRequester(searchFocusRequester)
-                    .onFocusEvent {
-                        pasteSelectionViewModel.updateFocus(FocusedElement.SEARCH_INPUT, it.isFocused)
-                    },
-            value = searchFieldValue,
-            leadingIcon = {
+                    .height(SearchBarStyle.controlHeight)
+                    .clip(SearchBarStyle.controlShape)
+                    .background(searchFill),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(SearchBarStyle.controlHeight)
+                        .nonFocusable()
+                        .clickable { openSearch() },
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
+                    modifier = Modifier.size(SearchBarStyle.iconSize),
                     imageVector = MaterialSymbols.Rounded.Search,
                     contentDescription = "search",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = SearchBarStyle.iconTint,
                 )
-            },
-            trailingIcon = {
+            }
+
+            BasicTextField(
+                modifier =
+                    Modifier
+                        .width(searchFieldWidth)
+                        .focusRequester(searchFocusRequester)
+                        .onFocusEvent {
+                            pasteSelectionViewModel.updateFocus(FocusedElement.SEARCH_INPUT, it.isFocused)
+                        },
+                value = searchFieldValue,
+                onValueChange = {
+                    setSearchFieldValue(it)
+                    pasteSearchViewModel.updateInputSearch(it.text)
+                },
+                textStyle = searchTextStyle,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions.Default.copy(autoCorrectEnabled = true),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { innerTextField ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (searchFieldValue.text.isEmpty()) {
+                            Text(
+                                text = copywriter.getText("search_clipboard"),
+                                style = searchTextStyle.copy(color = SearchBarStyle.iconTint),
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                                softWrap = false,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+            )
+
+            if (searchExpanded) {
                 SearchTrailingIcon()
-            },
-            onValueChange = {
-                setSearchFieldValue(it)
-                pasteSearchViewModel.updateInputSearch(it.text)
-            },
-            keyboardOptions = KeyboardOptions.Default.copy(autoCorrectEnabled = true),
-            visualTransformation = VisualTransformation.None,
-            placeholder = {
-                Text(
-                    modifier = Modifier.wrapContentSize(),
-                    text = copywriter.getText("search_clipboard"),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            isError = false,
-            singleLine = true,
-            contentPadding = PaddingValues(0.dp),
-            colors =
-                TextFieldDefaults.colors(
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    disabledTextColor = Color.Transparent,
-                    errorTextColor = MaterialTheme.colorScheme.error,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    errorCursorColor = Color.Red,
-                    focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-                    unfocusedIndicatorColor = MaterialTheme.colorScheme.secondary,
-                    disabledIndicatorColor = Color.Transparent,
-                    errorIndicatorColor = MaterialTheme.colorScheme.error,
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    errorContainerColor = Color.Transparent,
-                    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    disabledPlaceholderColor = Color.Transparent,
-                    errorPlaceholderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.5f),
-                ),
-            textStyle = MaterialTheme.typography.bodyMedium,
-        )
+            }
+        }
 
         Row(
             modifier =
@@ -324,7 +334,7 @@ fun SideSearchInputView() {
                     .padding(end = xxLarge),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Spacer(modifier = Modifier.width(small))
+            Spacer(modifier = Modifier.width(xLarge))
 
             Box(
                 modifier =
@@ -385,14 +395,16 @@ fun SideSearchInputView() {
                         ),
             ) {
                 GeneralIconButton(
-                    imageVector = MaterialSymbols.Rounded.Settings,
+                    // Paste ends the bar with a gray "more" glyph; it still opens settings here
+                    imageVector = MaterialSymbols.Rounded.More_horiz,
                     desc = "settings",
                     colors =
                         iconButtonColors(
                             containerColor = Color.Transparent,
-                            contentColor = MaterialTheme.colorScheme.primary,
+                            contentColor = SearchBarStyle.iconTint,
                         ),
                     modifier = Modifier.nonFocusable(),
+                    buttonSize = SearchBarStyle.controlHeight,
                     shape = tiny2XRoundedCornerShape,
                     onClick = ::openSettings,
                 )
@@ -400,3 +412,6 @@ fun SideSearchInputView() {
         }
     }
 }
+
+// Room for a typical query plus the type filter glyph, like Paste's opened search field
+private val searchFieldExpandedWidth = 220.dp

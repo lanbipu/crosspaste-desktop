@@ -52,11 +52,14 @@ data class SearchKeyStroke(
 /**
  * What the key map needs to know about the window besides the key itself.
  * [isSearchCaretAtEnd] lets Right leave the search input only once there is nothing left to move past.
+ * [isTypeFilterVisible] is false while the search field is collapsed to its icon, which hides the
+ * type filter; Tab then steps over it instead of aiming at a control that is not on screen.
  */
 data class SearchKeyState(
     val zone: FocusedElement,
     val isSearchCaretAtEnd: Boolean = true,
     val isTypeMenuOpen: Boolean = false,
+    val isTypeFilterVisible: Boolean = true,
 )
 
 /** Every search window shortcut, keyed by phase and the zone that holds focus. */
@@ -66,7 +69,7 @@ fun resolveSearchWindowKey(
     stroke: SearchKeyStroke,
 ): SearchWindowKeyAction? =
     when (phase) {
-        KeyPhase.PREVIEW -> resolveTabKey(state.zone, stroke) ?: resolvePreviewKey(state, stroke)
+        KeyPhase.PREVIEW -> resolveTabKey(state, stroke) ?: resolvePreviewKey(state, stroke)
         KeyPhase.BUBBLE -> resolveBubbleKey(state.zone, stroke)
     }
 
@@ -81,14 +84,20 @@ private val TAB_ORDER =
     )
 
 private fun resolveTabKey(
-    zone: FocusedElement,
+    state: SearchKeyState,
     stroke: SearchKeyStroke,
 ): SearchWindowKeyAction? {
     if (stroke.key != Key.Tab || stroke.isCtrlPressed || stroke.isAltPressed || stroke.isMetaPressed) return null
-    val index = TAB_ORDER.indexOfFirst { it.first == zone }
+    val order =
+        if (state.isTypeFilterVisible) {
+            TAB_ORDER
+        } else {
+            TAB_ORDER.filter { it.first != FocusedElement.TYPE_FILTER }
+        }
+    val index = order.indexOfFirst { it.first == state.zone }
     if (index == -1) return null
-    val step = if (stroke.isShiftPressed) TAB_ORDER.size - 1 else 1
-    val target = TAB_ORDER[(index + step) % TAB_ORDER.size].second
+    val step = if (stroke.isShiftPressed) order.size - 1 else 1
+    val target = order[(index + step) % order.size].second
     // Coming back from settings enters the tag bar at its right end, like Left does
     return if (stroke.isShiftPressed && target == SearchWindowKeyAction.FOCUS_TAG_BAR) {
         SearchWindowKeyAction.FOCUS_TAG_BAR_END

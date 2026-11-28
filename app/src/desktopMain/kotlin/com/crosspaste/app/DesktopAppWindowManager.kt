@@ -449,6 +449,20 @@ abstract class DesktopAppWindowManager(
     /** Brings back a search window that was concealed but is still meant to show. */
     protected open fun restoreSearchWindow() {}
 
+    /**
+     * Whether the OS currently routes key presses to CrossPaste. Asked on the native hook
+     * thread, so it must answer at once. A platform that cannot tell answers true.
+     */
+    open fun isAppActive(): Boolean = true
+
+    /**
+     * Hands an Esc to a drag out of a CrossPaste window after another app took the foreground
+     * mid-drag (macOS raises an app whose window a drag rests on): the drag only cancels on
+     * keys CrossPaste receives. [isDragging] tells when the drag has ended. Returns whether
+     * the drag ended.
+     */
+    open suspend fun sendEscapeToDragOut(isDragging: () -> Boolean): Boolean = false
+
     @Volatile
     private var concealingSearchWindowInfo: WindowInfo? = null
 

@@ -82,6 +82,14 @@ class PasteSelectionViewModel(
         isSearchCaretAtEnd = atEnd
     }
 
+    /** False while the search field is collapsed to its icon and the type filter is hidden. */
+    var isTypeFilterVisible: Boolean = false
+        private set
+
+    fun updateTypeFilterVisible(visible: Boolean) {
+        isTypeFilterVisible = visible
+    }
+
     private val _uiEvent = MutableSharedFlow<UIEvent>()
     val uiEvent = _uiEvent.asSharedFlow()
 

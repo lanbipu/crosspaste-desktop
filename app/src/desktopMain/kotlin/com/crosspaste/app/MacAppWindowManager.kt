@@ -17,9 +17,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okio.Path
 import okio.Path.Companion.toPath
+import java.awt.Robot
+import java.awt.event.KeyEvent
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
+
+private val DRAG_ESCAPE_ACTIVATION_TIMEOUT = 500.milliseconds
+
+private val DRAG_ESCAPE_POLL_INTERVAL = 10.milliseconds
+
+private val DRAG_ESCAPE_SETTLE_DELAY = 50.milliseconds
+
+private val DRAG_ESCAPE_END_TIMEOUT = 200.milliseconds
 
 class MacAppWindowManager(
     private val appInfo: AppInfo,
@@ -196,6 +206,41 @@ class MacAppWindowManager(
 
     override suspend fun focusSearchWindow(windowTrigger: WindowTrigger) {
         MacAppUtils.bringToFront(searchWindowTitle, showDockIcon(getCurrentMainWindowInfo().show))
+    }
+
+    override fun isAppActive(): Boolean = MacAppUtils.isApplicationActive()
+
+    override suspend fun sendEscapeToDragOut(isDragging: () -> Boolean): Boolean {
+        // The AppKit drag only cancels on an Esc routed to CrossPaste (one queued with
+        // NSApp.postEvent does not reach it): make CrossPaste the app keys go to, without
+        // bringing a window forward, then press Esc
+        MacAppUtils.activateApplication()
+        val deadline = TimeSource.Monotonic.markNow() + DRAG_ESCAPE_ACTIVATION_TIMEOUT
+        while (!MacAppUtils.isApplicationActive()) {
+            // Never press Esc while still in the background: the hook would take it again
+            if (deadline.hasPassedNow()) {
+                logger.warn { "CrossPaste did not become active; drag out left running" }
+                return false
+            }
+            delay(DRAG_ESCAPE_POLL_INTERVAL)
+        }
+        delay(DRAG_ESCAPE_SETTLE_DELAY)
+        Robot().apply {
+            keyPress(KeyEvent.VK_ESCAPE)
+            keyRelease(KeyEvent.VK_ESCAPE)
+        }
+        return awaitDragEnd(isDragging).also { ended ->
+            logger.info { "Drag out ${if (ended) "cancelled" else "still running"} after Esc with CrossPaste active" }
+        }
+    }
+
+    private suspend fun awaitDragEnd(isDragging: () -> Boolean): Boolean {
+        val deadline = TimeSource.Monotonic.markNow() + DRAG_ESCAPE_END_TIMEOUT
+        while (isDragging()) {
+            if (deadline.hasPassedNow()) return false
+            delay(DRAG_ESCAPE_POLL_INTERVAL)
+        }
+        return true
     }
 
     override suspend fun focusBubbleWindow() {

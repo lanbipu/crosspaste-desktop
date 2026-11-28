@@ -100,6 +100,11 @@ object MacAppUtils {
 
     fun isApplicationActive(): Boolean = INSTANCE.isApplicationActive() != 0
 
+    /** Makes CrossPaste receive keys without bringing a window forward. */
+    fun activateApplication() {
+        INSTANCE.activateApplication()
+    }
+
     fun isPointerOnStatusItem(): Boolean = INSTANCE.isPointerOnStatusItem() != 0
 
     /** Whether a full-screen app fills the display showing [bounds] (AWT coordinates). */
