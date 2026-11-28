@@ -4,6 +4,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import okio.Path
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 class TestWindowManager(
@@ -49,6 +50,16 @@ class TestWindowManager(
         val toPaste = preparePaste()
         bringToBack(toPaste)
         this@TestWindowManager.hideMainWindow()
+    }
+
+    /** Search window visibility each time the window was concealed. */
+    val concealedWhileShown = mutableListOf<Boolean>()
+
+    var concealDuration: Duration = Duration.ZERO
+
+    override fun concealSearchWindow(): Duration {
+        concealedWhileShown += getCurrentSearchWindowInfo().show
+        return concealDuration
     }
 
     override suspend fun returnFocusToPreviousApp() {

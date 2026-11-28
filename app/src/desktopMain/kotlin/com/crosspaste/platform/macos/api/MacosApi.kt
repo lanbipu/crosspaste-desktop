@@ -88,6 +88,20 @@ interface MacosApi : Library {
 
     fun makeWindowNonActivating(windowPtr: Pointer?)
 
+    // reveal is an Int (0/1) for the same Bool ABI reason as bringToFront below
+    fun slideWindow(
+        windowPtr: Pointer?,
+        x: Double,
+        y: Double,
+        width: Double,
+        height: Double,
+        distance: Double,
+        reveal: Int,
+        durationMillis: Int,
+    )
+
+    fun clearWindowAlpha(windowPtr: Pointer?)
+
     fun applyAcrylicBackground(
         windowPtr: Pointer?,
         isDark: Boolean,

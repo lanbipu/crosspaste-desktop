@@ -1,5 +1,6 @@
 package com.crosspaste.ui
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.crosspaste.app.DesktopAppSizeValue
 import com.crosspaste.app.ExitMode
@@ -20,7 +21,9 @@ internal val LocalMainWindowInfoState =
         error("CompositionLocal MainWindowInfo not present")
     }
 
+// Not static: a new WindowInfo arrives on every show and hide, and a static local would
+// recompose the whole search window content for it instead of the few readers.
 internal val LocalSearchWindowInfoState =
-    staticCompositionLocalOf<WindowInfo> {
+    compositionLocalOf<WindowInfo> {
         error("CompositionLocal SearchWindowInfo not present")
     }

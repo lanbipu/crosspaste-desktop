@@ -21,6 +21,8 @@ import com.crosspaste.utils.namedScope
 import com.crosspaste.utils.pollUntil
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okio.Path
 import java.awt.Frame
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -421,13 +424,27 @@ abstract class DesktopAppWindowManager(
      * A keyboard-triggered close passes [awaitTriggerReleased] so the window stays up
      * until the key is released: closing on key-down leaves the rest of that keystroke
      * to land on a window-less CrossPaste or on the previous app, and macOS beeps at
-     * the unhandled key (other apps may act on it).
+     * the unhandled key (other apps may act on it). The window is [concealSearchWindow]ed
+     * first, so the close shows at once instead of after the key comes up, and it is
+     * hidden no sooner than that animation ends, so the animation is never cut short.
      */
     suspend fun dismissSearchWindow(awaitTriggerReleased: suspend () -> Unit = {}) {
-        awaitTriggerReleased()
+        val concealDuration = concealSearchWindow()
+        coroutineScope {
+            launch { delay(concealDuration) }
+            awaitTriggerReleased()
+        }
         hideSearchWindow()
         returnFocusToPreviousApp()
     }
+
+    /**
+     * Starts taking the search window out of sight without hiding it, so it keeps key
+     * focus until [dismissSearchWindow] hides it for real. Returns how long that takes.
+     * A platform that cannot do this leaves the window as it is and returns zero, and
+     * the close shows when the window is hidden.
+     */
+    protected open fun concealSearchWindow(): Duration = Duration.ZERO
 
     protected abstract suspend fun returnFocusToPreviousApp()
 

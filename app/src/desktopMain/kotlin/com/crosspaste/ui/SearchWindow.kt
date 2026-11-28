@@ -63,6 +63,7 @@ import java.awt.event.WindowEvent
 import java.beans.PropertyChangeEvent
 import java.beans.PropertyChangeListener
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
@@ -89,10 +90,16 @@ fun SearchWindow(windowIcon: Painter?) {
             platform.isWindows() && WindowsVersionHelper.isWindows11_22H2OrGreater
         }
 
+    // macOS slides the window natively (MacSearchWindowMotion), so Compose keeps it at
+    // rest there instead of moving it once per frame.
     val animationProgress by animateFloatAsState(
-        targetValue = if (searchWindowInfo.show) 0f else 1f,
+        targetValue = if (searchWindowInfo.show || isMac) 0f else 1f,
         animationSpec = tween(durationMillis = 150, delayMillis = 0),
     )
+
+    // Captured at creation: the window content's own composition is paused while the
+    // window is hidden, so the show/hide transition is observed out here.
+    val macSearchWindow = remember { AtomicReference<ComposeWindow?>(null) }
 
     val windowState =
         remember {
@@ -197,6 +204,17 @@ fun SearchWindow(windowIcon: Painter?) {
         }
     }
 
+    LaunchedEffect(searchWindowInfo.show) {
+        if (!isMac) return@LaunchedEffect
+        val window = macSearchWindow.get() ?: return@LaunchedEffect
+        if (searchWindowInfo.show) {
+            awaitWindowShowing(window)
+            MacSearchWindowMotion.reveal(window, appWindowManager.getCurrentSearchWindowInfo().state)
+        } else {
+            MacSearchWindowMotion.clear(window)
+        }
+    }
+
     SwingWindow(
         onCloseRequest = {
             appWindowManager.hideSearchWindow()
@@ -215,6 +233,9 @@ fun SearchWindow(windowIcon: Painter?) {
         // either: it would flash as it takes focus and hands it straight back.
         focusable = searchWindowInfo.trigger != WindowTrigger.PREVIEW && !bubbleWindowInfo.show,
         init = { window ->
+            if (isMac) {
+                macSearchWindow.set(window)
+            }
             if (isWindows) {
                 // Configure the native peer before the shell can create a taskbar button.
                 // Changing WS_EX_TOOLWINDOW on a visible frame leaves a ghost button behind.

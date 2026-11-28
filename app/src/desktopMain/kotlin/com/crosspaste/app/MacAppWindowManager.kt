@@ -7,6 +7,7 @@ import com.crosspaste.notification.NotificationManager
 import com.crosspaste.path.UserDataPathProvider
 import com.crosspaste.platform.macos.MacAppUtils
 import com.crosspaste.platform.macos.MacPasteUtils
+import com.crosspaste.ui.MacSearchWindowMotion
 import com.crosspaste.utils.getSystemProperty
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okio.Path
 import okio.Path.Companion.toPath
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -198,6 +200,14 @@ class MacAppWindowManager(
 
     override suspend fun focusBubbleWindow() {
         MacAppUtils.bringToFront(bubbleWindowTitle, showDockIcon(getCurrentMainWindowInfo().show))
+    }
+
+    override fun concealSearchWindow(): Duration {
+        val window = searchComposeWindow ?: return Duration.ZERO
+        val info = getCurrentSearchWindowInfo()
+        if (!info.show) return Duration.ZERO
+        MacSearchWindowMotion.conceal(window, info.state)
+        return MacSearchWindowMotion.CONCEAL_DURATION
     }
 
     override suspend fun returnFocusToPreviousApp() {
