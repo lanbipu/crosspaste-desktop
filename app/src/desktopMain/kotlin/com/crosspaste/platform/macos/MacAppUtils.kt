@@ -4,6 +4,8 @@ import com.crosspaste.platform.macos.api.MacosApi
 import com.crosspaste.platform.macos.api.MacosApi.Companion.INSTANCE
 import com.sun.jna.Pointer
 import java.awt.Rectangle
+import java.awt.geom.Rectangle2D
+import kotlin.time.Duration
 
 object MacAppUtils {
 
@@ -39,6 +41,33 @@ object MacAppUtils {
 
     fun makeWindowNonActivating(windowPtr: Pointer?) {
         INSTANCE.makeWindowNonActivating(windowPtr)
+    }
+
+    /**
+     * Slides a bottom-docked window in from, or out to, [distance] below its resting
+     * [bounds] (AWT coordinates), fading on the way out, animated natively by AppKit.
+     */
+    fun slideWindow(
+        windowPtr: Pointer?,
+        bounds: Rectangle2D,
+        distance: Double,
+        reveal: Boolean,
+        duration: Duration,
+    ) {
+        INSTANCE.slideWindow(
+            windowPtr,
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            bounds.height,
+            distance,
+            if (reveal) 1 else 0,
+            duration.inWholeMilliseconds.toInt(),
+        )
+    }
+
+    fun clearWindowAlpha(windowPtr: Pointer?) {
+        INSTANCE.clearWindowAlpha(windowPtr)
     }
 
     fun applyAcrylicBackground(

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -23,6 +24,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppWindowManagerTest {
@@ -137,6 +139,83 @@ class AppWindowManagerTest {
 
             assertFalse(windowManager.getCurrentSearchWindowInfo().show)
             assertEquals("Chrome", windowManager.getCurrentActiveAppName())
+        }
+
+    @Test
+    fun `dismiss conceals the window before waiting for the trigger key`() =
+        runTest {
+            val windowManager = createWindowManager()
+            windowManager.showSearchWindow(WindowTrigger.SHORTCUT)
+
+            val keyReleased = CompletableDeferred<Unit>()
+            val dismiss = launch { windowManager.dismissSearchWindow { keyReleased.await() } }
+            runCurrent()
+
+            // Concealed at key-down, while the window is still shown and keeps focus
+            assertEquals(listOf(true), windowManager.concealedWhileShown)
+
+            keyReleased.complete(Unit)
+            dismiss.join()
+
+            assertEquals(listOf(true), windowManager.concealedWhileShown)
+            assertFalse(windowManager.getCurrentSearchWindowInfo().show)
+        }
+
+    @Test
+    fun `dismiss lets the conceal animation finish before hiding`() =
+        runTest {
+            val windowManager = createWindowManager()
+            windowManager.concealDuration = 120.milliseconds
+            windowManager.showSearchWindow(WindowTrigger.TRAY_ICON)
+
+            val dismiss = launch { windowManager.dismissSearchWindow() }
+            advanceTimeBy(119.milliseconds)
+            runCurrent()
+            assertTrue(windowManager.getCurrentSearchWindowInfo().show)
+
+            advanceTimeBy(1.milliseconds)
+            runCurrent()
+            dismiss.join()
+            assertFalse(windowManager.getCurrentSearchWindowInfo().show)
+        }
+
+    @Test
+    fun `focus-loss close hides the window after the conceal animation`() =
+        runTest {
+            val windowManager = createWindowManager()
+            windowManager.concealDuration = 120.milliseconds
+            windowManager.showSearchWindow(WindowTrigger.SHORTCUT)
+
+            val close = launch { windowManager.concealAndHideSearchWindow() }
+            // A second focus recheck for the same appearance must not start another close
+            val repeat = launch { windowManager.concealAndHideSearchWindow() }
+            advanceTimeBy(119.milliseconds)
+            runCurrent()
+            assertTrue(windowManager.getCurrentSearchWindowInfo().show)
+            repeat.join()
+
+            advanceTimeBy(1.milliseconds)
+            close.join()
+            assertFalse(windowManager.getCurrentSearchWindowInfo().show)
+            assertEquals(listOf(true), windowManager.concealedWhileShown)
+            assertEquals(0, windowManager.restoreCount)
+        }
+
+    @Test
+    fun `reshowing during the conceal animation restores the window instead of hiding it`() =
+        runTest {
+            val windowManager = createWindowManager()
+            windowManager.concealDuration = 120.milliseconds
+            windowManager.showSearchWindow(WindowTrigger.SHORTCUT)
+
+            val close = launch { windowManager.concealAndHideSearchWindow() }
+            advanceTimeBy(60.milliseconds)
+            runCurrent()
+            windowManager.showSearchWindow(WindowTrigger.TRAY_ICON)
+            close.join()
+
+            assertTrue(windowManager.getCurrentSearchWindowInfo().show)
+            assertEquals(1, windowManager.restoreCount)
         }
 
     @Test

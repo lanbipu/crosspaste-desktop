@@ -85,7 +85,7 @@ fun desktopUiModule(): Module =
         // region Input & listeners
         single<ActiveGraphicsDevice> { get<DesktopAppSize>() }
         single<DesktopShortcutKeysListener> { DesktopShortcutKeysListener(get(), get()) }
-        single<GlobalListener> { DesktopGlobalListener(get(), get(), get(), get()) }
+        single<GlobalListener> { DesktopGlobalListener(get(), get(), get(), get(), get()) }
         single<NativeKeyListener> { get<DesktopShortcutKeysListener>() }
         single<NativeMouseListener> { get<DesktopAppSize>() }
         single<ShortcutKeys> { DesktopShortcutKeys(get(), get(), get()) }

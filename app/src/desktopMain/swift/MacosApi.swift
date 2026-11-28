@@ -372,6 +372,68 @@ public func setWindowLevelPopUpMenu(_ rawPtr: UnsafeRawPointer?, levelOffset: In
     }
 }
 
+// Slides a bottom-docked window in from, or out to, `distance` points below its resting
+// frame. The resting frame is in AWT coordinates (top-left origin of the primary display,
+// in points). AppKit animates on the main thread in step with the display; moving the
+// window from the JVM once per Compose frame stutters, because each move is a separate
+// round trip to AppKit and the blurred backdrop is resampled each time. A reveal is opaque
+// from its first frame, so the window shows the moment the key is pressed; a dismissal
+// fades as it slides. A new call replaces an animation still in flight, so a reveal can
+// interrupt a dismissal.
+@_cdecl("slideWindow")
+public func slideWindow(
+    _ rawPtr: UnsafeRawPointer?,
+    _ x: Double,
+    _ y: Double,
+    _ width: Double,
+    _ height: Double,
+    _ distance: Double,
+    _ reveal: Int32,
+    _ durationMillis: Int32
+) {
+    guard let rawPtr = rawPtr else { return }
+
+    let window = Unmanaged<NSWindow>.fromOpaque(rawPtr).takeUnretainedValue()
+
+    DispatchQueue.main.async {
+        guard let primaryScreen = NSScreen.screens.first else { return }
+        let resting = NSRect(x: x, y: primaryScreen.frame.maxY - y - height, width: width, height: height)
+        // With Reduce Motion on, fade in place instead of sliding
+        let offset = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : distance
+        let away = resting.offsetBy(dx: 0, dy: -offset)
+        let revealing = reveal != 0
+        if revealing {
+            window.setFrame(away, display: false)
+            // Without a slide, fade in place instead
+            window.alphaValue = offset == 0 ? 0 : 1
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Double(durationMillis) / 1000
+            context.timingFunction = CAMediaTimingFunction(name: revealing ? .easeOut : .easeIn)
+            window.animator().setFrame(revealing ? resting : away, display: true)
+            window.animator().alphaValue = revealing ? 1 : 0
+        }
+    }
+}
+
+// Makes a hidden window transparent so the next order-front cannot show a stale frame
+// before slideWindow starts its reveal.
+@_cdecl("clearWindowAlpha")
+public func clearWindowAlpha(_ rawPtr: UnsafeRawPointer?) {
+    guard let rawPtr = rawPtr else { return }
+
+    let window = Unmanaged<NSWindow>.fromOpaque(rawPtr).takeUnretainedValue()
+
+    DispatchQueue.main.async {
+        // A zero-length animation replaces a dismissal still in flight, which would
+        // otherwise keep writing the alpha after this
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            window.animator().alphaValue = 0
+        }
+    }
+}
+
 @_cdecl("makeWindowNonActivating")
 public func makeWindowNonActivating(_ rawPtr: UnsafeRawPointer?) {
     guard let rawPtr = rawPtr else { return }

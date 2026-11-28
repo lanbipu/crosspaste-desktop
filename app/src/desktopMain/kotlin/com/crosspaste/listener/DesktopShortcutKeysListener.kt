@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -19,6 +20,10 @@ private val RELEASE_DELIVERY_DELAY = 50.milliseconds
 class DesktopShortcutKeysListener(
     platform: Platform,
     private val shortcutKeys: ShortcutKeys,
+    // Only macOS dispatches listeners on the hook thread (see DesktopGlobalListener),
+    // which is where withholding an event takes effect
+    private val withholdEvent: ((NativeKeyEvent) -> Unit)? =
+        if (platform.isMacos()) NativeEventWithholder::withhold else null,
 ) : ShortcutKeysListener,
     NativeKeyListener {
 
@@ -44,6 +49,10 @@ class DesktopShortcutKeysListener(
     override var currentKeys: MutableList<KeyboardKey> = mutableStateListOf()
 
     private val heldKeyCodes = MutableStateFlow<Set<Int>>(emptySet())
+
+    // Keys whose press a shortcut withheld: their release is withheld too, so the
+    // focused app never sees half a keystroke
+    private val withheldKeyCodes = ConcurrentHashMap.newKeySet<Int>()
 
     /**
      * Suspends until no key is held down and the last release has had time to reach
@@ -90,8 +99,18 @@ class DesktopShortcutKeysListener(
             if (isPasteSuppressed()) {
                 return
             }
-            shortcutKeys.shortcutKeysCore.value.eventConsumer
-                .accept(event)
+            val taken =
+                shortcutKeys.shortcutKeysCore.value.eventConsumer
+                    .accept(event)
+            withholdEvent?.let { withhold ->
+                if (taken) {
+                    withheldKeyCodes += event.keyCode
+                    withhold(nativeEvent)
+                } else if (event.keyCode in withheldKeyCodes) {
+                    // A repeat of a withheld key that no longer completes a shortcut
+                    withhold(nativeEvent)
+                }
+            }
         } else {
             val list: MutableList<KeyboardKeyDefine> = mutableListOf()
             val combineKeys = groupKeys[true]!!
@@ -114,6 +133,9 @@ class DesktopShortcutKeysListener(
     override fun nativeKeyReleased(nativeEvent: NativeKeyEvent) {
         val event = linuxSuperKeyState?.normalize(nativeEvent) ?: nativeEvent
         heldKeyCodes.update { it - event.keyCode }
+        if (withheldKeyCodes.remove(event.keyCode)) {
+            withholdEvent?.invoke(nativeEvent)
+        }
         // The injected paste keystroke releasing marks the end of our own simulation:
         // lift suppression now rather than waiting for the safety timeout (issue #4500).
         if (pasteSuppressing) {

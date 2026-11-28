@@ -39,6 +39,7 @@ import com.crosspaste.ui.DesktopDisplayScale.toWindowUnits
 import com.crosspaste.ui.model.PasteSelectionViewModel
 import com.crosspaste.ui.search.side.SideSearchWindowContent
 import com.crosspaste.ui.theme.ThemeDetector
+import com.crosspaste.utils.GlobalCoroutineScope.mainCoroutineDispatcher
 import com.crosspaste.utils.cpuDispatcher
 import com.github.kwhat.jnativehook.GlobalScreen
 import com.github.kwhat.jnativehook.mouse.NativeMouseEvent
@@ -50,6 +51,7 @@ import com.sun.jna.platform.win32.WinDef
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.awt.Desktop
@@ -63,6 +65,7 @@ import java.awt.event.WindowEvent
 import java.beans.PropertyChangeEvent
 import java.beans.PropertyChangeListener
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
@@ -89,10 +92,16 @@ fun SearchWindow(windowIcon: Painter?) {
             platform.isWindows() && WindowsVersionHelper.isWindows11_22H2OrGreater
         }
 
+    // macOS slides the window natively (MacSearchWindowMotion), so Compose keeps it at
+    // rest there instead of moving it once per frame.
     val animationProgress by animateFloatAsState(
-        targetValue = if (searchWindowInfo.show) 0f else 1f,
+        targetValue = if (searchWindowInfo.show || isMac) 0f else 1f,
         animationSpec = tween(durationMillis = 150, delayMillis = 0),
     )
+
+    // Captured at creation: the window content's own composition is paused while the
+    // window is hidden, so the show/hide transition is observed out here.
+    val macSearchWindow = remember { AtomicReference<ComposeWindow?>(null) }
 
     val windowState =
         remember {
@@ -197,6 +206,17 @@ fun SearchWindow(windowIcon: Painter?) {
         }
     }
 
+    LaunchedEffect(searchWindowInfo.show) {
+        if (!isMac) return@LaunchedEffect
+        val window = macSearchWindow.get() ?: return@LaunchedEffect
+        if (searchWindowInfo.show) {
+            awaitWindowShowing(window)
+            MacSearchWindowMotion.reveal(window, appWindowManager.getCurrentSearchWindowInfo().state)
+        } else {
+            MacSearchWindowMotion.clear(window)
+        }
+    }
+
     SwingWindow(
         onCloseRequest = {
             appWindowManager.hideSearchWindow()
@@ -215,6 +235,9 @@ fun SearchWindow(windowIcon: Painter?) {
         // either: it would flash as it takes focus and hands it straight back.
         focusable = searchWindowInfo.trigger != WindowTrigger.PREVIEW && !bubbleWindowInfo.show,
         init = { window ->
+            if (isMac) {
+                macSearchWindow.set(window)
+            }
             if (isWindows) {
                 // Configure the native peer before the shell can create a taskbar button.
                 // Changing WS_EX_TOOLWINDOW on a visible frame leaves a ghost button behind.
@@ -337,7 +360,8 @@ fun SearchWindow(windowIcon: Painter?) {
                             logger.info {
                                 "Search window lost focus after macOS focus recheck: source=$source, session=$sessionId"
                             }
-                            appWindowManager.hideSearchWindow()
+                            // Focus is already elsewhere, so the window can close with its animation
+                            mainCoroutineDispatcher.launch { appWindowManager.concealAndHideSearchWindow() }
                         },
                     )
                 }

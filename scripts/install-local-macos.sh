@@ -17,7 +17,10 @@
 #     (falls back to NSVisualEffectView, which is what macOS < 26 uses anyway).
 #   * Java ignores HTTPS_PROXY, so a detected proxy is passed to Gradle, and
 #     dependency downloads are retried on flaky networks.
-#   * The result is ad-hoc signed (no hardened runtime) for local use.
+#   * The result is signed (no hardened runtime) for local use with the fixed
+#     identity from scripts/create-local-codesign-identity.sh, so the Accessibility
+#     and keychain grants survive reinstalls. Without it the bundle is ad-hoc
+#     signed, and every reinstall needs both granted again.
 #
 # Usage: scripts/install-local-macos.sh [--no-launch] [--skip-build]
 #   --no-launch   install but do not start the app
@@ -28,6 +31,7 @@
 #   CROSSPASTE_PROXY   host:port for Gradle/curl, or "none" (default: HTTPS_PROXY,
 #                      then the macOS system HTTPS proxy)
 #   GRADLE_RETRIES     Gradle attempts on network errors (default 5)
+#   CODESIGN_IDENTITY  signing identity (default "CrossPaste Local"; "-" forces ad-hoc)
 
 set -euo pipefail
 
@@ -221,7 +225,17 @@ rm -rf "$STAGE/Contents/runtime/Contents/Home/"{jmods,include,demo,man}
 mkdir -p "$STAGE/Contents/app/runtime/Contents/Home/lib"
 cp "$LIBCRYPTO" "$STAGE/Contents/app/runtime/Contents/Home/lib/"
 xattr -cr "$STAGE"
-codesign --force --deep --sign - "$STAGE" 2> /dev/null
+SIGN_IDENTITY="${CODESIGN_IDENTITY:-CrossPaste Local}"
+if [ "$SIGN_IDENTITY" != "-" ] &&
+    ! security find-identity -v -p codesigning | grep -qF "\"$SIGN_IDENTITY\""; then
+    warn "no code-signing identity \"$SIGN_IDENTITY\"; signing ad-hoc, so this install needs" \
+        "Accessibility and keychain access granted again (run scripts/create-local-codesign-identity.sh once)"
+    SIGN_IDENTITY="-"
+fi
+codesign --force --deep --sign "$SIGN_IDENTITY" "$STAGE" 2> "$WORK/codesign.log" || {
+    cat "$WORK/codesign.log" >&2
+    die "codesign failed"
+}
 codesign --verify --deep --strict "$STAGE" || die "code signature verification failed"
 # endregion
 
