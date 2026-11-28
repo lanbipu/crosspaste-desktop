@@ -45,6 +45,7 @@ import com.crosspaste.ui.base.DragOutTracker
 import com.crosspaste.ui.base.PasteContextMenuView
 import com.crosspaste.ui.base.thresholdDragAndDropSource
 import com.crosspaste.ui.paste.PasteDataScope
+import com.crosspaste.ui.paste.side.preview.SideCardBackground
 import com.crosspaste.ui.theme.AppUIColors
 import com.crosspaste.ui.theme.AppUISize.highlightedCardElevation
 import com.crosspaste.ui.theme.AppUISize.small3XRoundedCornerShape
@@ -75,7 +76,7 @@ fun PasteDataScope.SidePasteItemView(
     val graphicsLayer = rememberGraphicsLayer()
     val hoverInteraction = remember { MutableInteractionSource() }
     val isHovered by hoverInteraction.collectIsHoveredAsState()
-    val placeholderColor = AppUIColors.pasteBackground
+    val placeholderColor = SideCardBackground.color
 
     Row(
         modifier =
@@ -192,7 +193,7 @@ fun PasteDataScope.SidePasteItemView(
                 elevation = highlightedCardElevation,
                 colors =
                     CardDefaults.cardColors(
-                        containerColor = AppUIColors.pasteBackground,
+                        containerColor = SideCardBackground.color,
                     ),
                 border =
                     BorderStroke(

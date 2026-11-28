@@ -36,7 +36,7 @@ fun PasteDataScope.PreSidePreviewView() {
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(AppUIColors.pasteBackground)
+                .background(SideCardBackground.color)
                 .shimmer(),
     ) {
         Box(

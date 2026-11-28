@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.crosspaste.ui.paste.PasteDataScope
-import com.crosspaste.ui.theme.AppUIColors
 
 @Composable
 fun PasteDataScope.SidePasteLayoutView(
@@ -21,7 +20,7 @@ fun PasteDataScope.SidePasteLayoutView(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(AppUIColors.pasteBackground),
+                    .background(SideCardBackground.color),
             contentAlignment = Alignment.Center,
         ) {
             pasteContent()

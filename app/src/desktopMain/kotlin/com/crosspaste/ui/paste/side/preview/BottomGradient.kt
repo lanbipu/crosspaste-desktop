@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import com.crosspaste.ui.theme.AppUIColors
 import com.crosspaste.ui.theme.AppUISize.medium
 import com.crosspaste.ui.theme.AppUISize.xxxLarge
 import com.crosspaste.ui.theme.DesktopAppUIFont
@@ -19,25 +18,33 @@ import com.crosspaste.ui.theme.DesktopAppUIFont
 @Composable
 fun BottomGradient(
     text: String,
-    backgroundColor: Color = AppUIColors.pasteBackground,
+    backgroundColor: Color = SideCardBackground.color,
 ) {
     Box(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .height(xxxLarge)
-                .background(
-                    Brush.verticalGradient(
-                        colors =
-                            listOf(
-                                backgroundColor.copy(alpha = 0.2f),
-                                backgroundColor.copy(alpha = 0.8f),
-                                backgroundColor.copy(alpha = 0.9f),
-                                backgroundColor,
-                                backgroundColor,
-                                backgroundColor,
+                .then(
+                    // A transparent color means "no fade": copy(alpha = ...) on it would
+                    // yield translucent black and draw a dark band over the card
+                    if (backgroundColor.alpha > 0f) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        backgroundColor.copy(alpha = 0.2f),
+                                        backgroundColor.copy(alpha = 0.8f),
+                                        backgroundColor.copy(alpha = 0.9f),
+                                        backgroundColor,
+                                        backgroundColor,
+                                        backgroundColor,
+                                    ),
                             ),
-                    ),
+                        )
+                    } else {
+                        Modifier
+                    },
                 ).padding(horizontal = medium),
         contentAlignment = Alignment.Center,
     ) {

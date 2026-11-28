@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import coil3.ImageLoader
@@ -49,7 +50,9 @@ fun PasteDataScope.ImageSidePreviewView() {
     val userDataPathProvider = koinInject<UserDataPathProvider>()
     val userImageLoader = koinInject<ImageLoader>(qualifier = ImageLoaderQualifiers.USER_IMAGE)
     val fileUtils = remember { getFileUtils() }
-    val smartImageDisplayStrategy = remember { SmartImageDisplayStrategy() }
+    // Paste shows the whole picture on the checkerboard: never crop to fill the card,
+    // only very long screenshots keep their fill-width, top-aligned view
+    val smartImageDisplayStrategy = remember { SmartImageDisplayStrategy(aspectRatioDifferenceThreshold = 0f) }
 
     val imagePasteItem = getPasteItem(ImagesPasteItem::class)
 
@@ -84,9 +87,9 @@ fun PasteDataScope.ImageSidePreviewView() {
     val targetUiSize = LocalDesktopAppSizeValueState.current.sidePasteContentSize
     val targetSizePx =
         with(density) {
-            // The image box below is inset by the card padding and the footer
+            // The image box below spans the card width and is inset only vertically
             Size(
-                (targetUiSize.width - small2X * 2).toPx().coerceAtLeast(1f),
+                targetUiSize.width.toPx().coerceAtLeast(1f),
                 (targetUiSize.height - small2X - xxxLarge).toPx().coerceAtLeast(1f),
             )
         }
@@ -112,16 +115,18 @@ fun PasteDataScope.ImageSidePreviewView() {
 
     SidePasteLayoutView(
         pasteBottomContent = {
-            BottomGradient(footerText)
+            // The footer text sits straight on the checkerboard, without a fade
+            BottomGradient(footerText, backgroundColor = Color.Transparent)
         },
     ) {
-        // Paste-style image card: the picture sits inset on the plain card background,
-        // clear of the one-line gray footer, instead of under badge chips
+        // Paste-style image card: the whole content area is a transparency checkerboard and
+        // the picture spans the card width on it, clear of the one-line gray footer
+        SideCheckerboard(modifier = Modifier.fillMaxSize())
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(start = small2X, top = small2X, end = small2X, bottom = xxxLarge),
+                    .padding(top = small2X, bottom = xxxLarge),
             contentAlignment = Alignment.Center,
         ) {
             if (imagePath.isAnimatedImage()) {

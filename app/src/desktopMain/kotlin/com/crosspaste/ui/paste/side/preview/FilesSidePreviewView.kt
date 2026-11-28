@@ -134,7 +134,7 @@ private fun FilesPreviewBottomBar(
             Modifier
                 .fillMaxWidth()
                 .height(huge)
-                .background(AppUIColors.pasteBackground)
+                .background(SideCardBackground.color)
                 .padding(horizontal = small2X),
         contentAlignment = Alignment.CenterStart,
     ) {

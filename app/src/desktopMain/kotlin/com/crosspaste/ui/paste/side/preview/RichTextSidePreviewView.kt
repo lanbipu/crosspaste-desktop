@@ -51,7 +51,7 @@ fun PasteDataScope.RichTextSidePreviewView(
     val copywriter = koinInject<GlobalCopywriter>()
     val pasteItemReader = koinInject<PasteItemReader>()
 
-    val themeBackground = MaterialTheme.colorScheme.background
+    val themeBackground = SideCardBackground.color
     val itemBackground =
         Color(backgroundColor).let {
             if (it == Color.Transparent) themeBackground else it.compositeOver(themeBackground)
