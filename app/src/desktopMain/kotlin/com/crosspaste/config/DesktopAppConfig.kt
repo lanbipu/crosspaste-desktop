@@ -16,7 +16,7 @@ data class DesktopAppConfig(
     override val isFollowSystemTheme: Boolean = true,
     override val isDarkTheme: Boolean = false,
     // Side search window height in dp, clamped by DesktopAppSize at apply time
-    val searchWindowHeight: Int = 332,
+    val searchWindowHeight: Int = 328,
     // macOS only: show the app icon in the Dock while the main window is open
     val showDockIcon: Boolean = true,
     override val port: Int = 13129,

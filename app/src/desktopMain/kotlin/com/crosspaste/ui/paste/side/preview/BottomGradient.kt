@@ -12,9 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.crosspaste.ui.theme.AppUIColors
-import com.crosspaste.ui.theme.AppUIFont
 import com.crosspaste.ui.theme.AppUISize.medium
 import com.crosspaste.ui.theme.AppUISize.xxxLarge
+import com.crosspaste.ui.theme.DesktopAppUIFont
 
 @Composable
 fun BottomGradient(
@@ -44,7 +44,7 @@ fun BottomGradient(
         Text(
             text = text,
             style =
-                AppUIFont.mediumBodyTextStyle.copy(
+                DesktopAppUIFont.sidePasteFooterTextStyle.copy(
                     color = Color(0x8A8A8A8A),
                 ),
             maxLines = 1,

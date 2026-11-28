@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -113,6 +114,9 @@ fun SidePasteboardContentView() {
     val pasteListFocusRequester = remember { FocusRequester() }
     var previousFirstItemId by remember { mutableStateOf<Long?>(null) }
     var isCtrlPressed by remember { mutableStateOf(false) }
+    // Off while a filter swaps the whole result set: item animations there would fade in every
+    // card and slide shared ones across the row, which reads as a slow switch
+    var animateItems by remember { mutableStateOf(true) }
 
     val showToStart by remember(searchListState) {
         derivedStateOf {
@@ -142,12 +146,19 @@ fun SidePasteboardContentView() {
         searchBaseParams.tag,
     ) {
         if (searchWindowInfo.show) {
-            pasteSelectionViewModel.initSelectIndex()
-            searchListState.scrollToItem(0)
-            // Wait for the debounced query to produce its new result set, then pin to the top.
-            snapshotFlow { searchResult }.drop(1).first()
-            pasteSelectionViewModel.initSelectIndex()
-            searchListState.scrollToItem(0)
+            animateItems = false
+            try {
+                pasteSelectionViewModel.initSelectIndex()
+                searchListState.scrollToItem(0)
+                // Wait for the debounced query to produce its new result set, then pin to the top.
+                snapshotFlow { searchResult }.drop(1).first()
+                pasteSelectionViewModel.initSelectIndex()
+                searchListState.scrollToItem(0)
+                // Let the new set lay out without animation before re-enabling it for live changes
+                withFrameNanos { }
+            } finally {
+                animateItems = true
+            }
         }
     }
 
@@ -324,7 +335,7 @@ fun SidePasteboardContentView() {
                             createPasteDataScope(currentPasteData)
                         }
 
-                    Row(modifier = Modifier.animateItem()) {
+                    Row(modifier = if (animateItems) Modifier.animateItem() else Modifier) {
                         scope?.let {
                             Spacer(modifier = Modifier.width(appSizeValue.sideSearchPaddingSize))
                             scope.SidePasteItemView(

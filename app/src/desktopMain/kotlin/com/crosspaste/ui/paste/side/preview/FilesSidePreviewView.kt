@@ -7,13 +7,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import com.crosspaste.i18n.GlobalCopywriter
 import com.crosspaste.paste.item.FilesPasteItem
 import com.crosspaste.paste.item.PasteFileCoordinate
@@ -21,15 +24,15 @@ import com.crosspaste.paste.item.externalFolderName
 import com.crosspaste.paste.item.getFilePaths
 import com.crosspaste.path.UserDataPathProvider
 import com.crosspaste.ui.base.MultiFileIcon
-import com.crosspaste.ui.paste.FileBottomSolid
 import com.crosspaste.ui.paste.FileDisplayInfo
 import com.crosspaste.ui.paste.PasteDataScope
 import com.crosspaste.ui.paste.getFileDisplayInfo
 import com.crosspaste.ui.theme.AppUIColors
 import com.crosspaste.ui.theme.AppUISize
 import com.crosspaste.ui.theme.AppUISize.huge
-import com.crosspaste.ui.theme.AppUISize.medium
+import com.crosspaste.ui.theme.AppUISize.small2X
 import com.crosspaste.ui.theme.AppUISize.tiny
+import com.crosspaste.ui.theme.DesktopAppUIFont
 import com.crosspaste.utils.ioDispatcher
 import com.crosspaste.utils.isVideoFile
 import com.crosspaste.utils.safeIsDirectory
@@ -82,6 +85,7 @@ fun PasteDataScope.FilesSidePreviewView() {
                 copywriter = copywriter,
                 fileDisplayInfo = fileDisplayInfo,
                 externalFolderName = externalFolderName,
+                singlePath = filePaths.singleOrNull(),
             )
         },
     ) {
@@ -109,22 +113,38 @@ private fun FilesPreviewBottomBar(
     copywriter: GlobalCopywriter,
     fileDisplayInfo: FileDisplayInfo?,
     externalFolderName: String?,
+    singlePath: Path?,
 ) {
-    val subtitle =
-        listOfNotNull(
-            externalFolderName?.let { copywriter.getText("in_folder", it) },
-            fileDisplayInfo?.subtitle?.takeIf { it.isNotEmpty() },
-        ).joinToString(" · ")
-    FileBottomSolid(
+    // Paste-style footer: up to two lines of gray text on the card background. A single file
+    // referenced in place (outside CrossPaste's storage) shows its full path, like Paste;
+    // stored copies have no meaningful path, so they show name and size instead.
+    val text =
+        if (singlePath != null && externalFolderName != null) {
+            singlePath.toString()
+        } else {
+            listOfNotNull(
+                fileDisplayInfo?.title,
+                externalFolderName?.let { copywriter.getText("in_folder", it) },
+                fileDisplayInfo?.subtitle?.takeIf { it.isNotEmpty() },
+            ).joinToString(" · ")
+        }
+    val contentColor = MaterialTheme.colorScheme.contentColorFor(AppUIColors.pasteBackground)
+    Box(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .height(huge)
-                .background(AppUIColors.topBackground)
-                .padding(tiny),
-        title = fileDisplayInfo?.title,
-        subtitle = subtitle,
-    )
+                .background(AppUIColors.pasteBackground)
+                .padding(horizontal = small2X),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = text,
+            style = DesktopAppUIFont.sideLinkUrlTextStyle.copy(color = contentColor.copy(alpha = 0.5f)),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -162,7 +182,7 @@ private fun PasteDataScope.FilesPreviewMainBox(
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = medium, end = medium),
+                        .padding(top = tiny, end = tiny),
             ) {
                 Text(label)
             }

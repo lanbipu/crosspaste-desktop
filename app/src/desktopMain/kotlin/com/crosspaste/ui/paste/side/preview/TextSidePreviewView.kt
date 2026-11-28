@@ -11,9 +11,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.crosspaste.i18n.GlobalCopywriter
 import com.crosspaste.paste.item.PasteText
 import com.crosspaste.ui.paste.PasteDataScope
-import com.crosspaste.ui.theme.AppUIFont.pasteTextStyle
-import com.crosspaste.ui.theme.AppUIFont.previewAutoSize
 import com.crosspaste.ui.theme.AppUISize.small2X
+import com.crosspaste.ui.theme.DesktopAppUIFont.sidePasteTextAutoSize
+import com.crosspaste.ui.theme.DesktopAppUIFont.sidePasteTextStyle
 import org.koin.compose.koinInject
 
 @Composable
@@ -29,11 +29,11 @@ fun PasteDataScope.TextSidePreviewView() {
             BasicText(
                 modifier = Modifier.fillMaxSize(),
                 text = AnnotatedString(pasteText.previewText()),
-                maxLines = 9,
+                maxLines = 10,
                 softWrap = true,
                 overflow = TextOverflow.Ellipsis,
-                style = pasteTextStyle,
-                autoSize = previewAutoSize,
+                style = sidePasteTextStyle,
+                autoSize = sidePasteTextAutoSize,
             )
         }
     }

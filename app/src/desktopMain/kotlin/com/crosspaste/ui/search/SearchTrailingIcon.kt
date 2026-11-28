@@ -49,6 +49,7 @@ import com.crosspaste.ui.model.FocusedElement
 import com.crosspaste.ui.model.PasteSearchViewModel
 import com.crosspaste.ui.model.PasteSelectionViewModel
 import com.crosspaste.ui.model.RequestFocus
+import com.crosspaste.ui.search.side.SearchBarStyle
 import com.crosspaste.ui.theme.AppUISize.large
 import com.crosspaste.ui.theme.AppUISize.small
 import com.crosspaste.ui.theme.AppUISize.small2X
@@ -58,7 +59,6 @@ import com.crosspaste.ui.theme.AppUISize.tiny2XRoundedCornerShape
 import com.crosspaste.ui.theme.AppUISize.tiny3X
 import com.crosspaste.ui.theme.AppUISize.tiny4X
 import com.crosspaste.ui.theme.AppUISize.xxLarge
-import com.crosspaste.ui.theme.AppUISize.xxxxLarge
 import com.crosspaste.ui.theme.AppUISize.zero
 import org.koin.compose.koinInject
 
@@ -93,7 +93,7 @@ fun SearchTrailingIcon() {
     }
 
     Box(
-        modifier = Modifier.padding(horizontal = small3X),
+        modifier = Modifier.padding(end = tiny3X),
         contentAlignment = Alignment.Center,
     ) {
         // A focus target of its own, like the settings button; taking focus here moves it off
@@ -117,9 +117,11 @@ fun SearchTrailingIcon() {
                 colors =
                     iconButtonColors(
                         containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.primary,
+                        contentColor = SearchBarStyle.iconTint,
                     ),
                 modifier = Modifier.nonFocusable(),
+                buttonSize = SearchBarStyle.controlHeight,
+                iconSize = SearchBarStyle.iconSize,
                 shape = tiny2XRoundedCornerShape,
             ) {
                 // Focus first, so the menu opens under the zone whose keys drive it
@@ -131,7 +133,7 @@ fun SearchTrailingIcon() {
         typeMenuIndex?.let { highlightedIndex ->
             Popup(
                 alignment = Alignment.TopEnd,
-                offset = IntOffset(0, with(density) { xxxxLarge.roundToPx() }),
+                offset = IntOffset(0, with(density) { (SearchBarStyle.controlHeight + tiny3X).roundToPx() }),
                 onDismissRequest = { pasteSelectionViewModel.cancelTypeMenu() },
                 properties =
                     PopupProperties(

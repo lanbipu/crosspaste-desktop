@@ -2,25 +2,29 @@ package com.crosspaste.ui.search.side
 
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -33,11 +37,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -46,6 +52,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.zIndex
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Add
+import com.composables.icons.materialsymbols.rounded.History
 import com.crosspaste.app.AppControl
 import com.crosspaste.db.paste.PasteTagDao
 import com.crosspaste.i18n.GlobalCopywriter
@@ -63,10 +70,8 @@ import com.crosspaste.ui.model.RequestFocus
 import com.crosspaste.ui.paste.PasteTagScope
 import com.crosspaste.ui.paste.createPasteTagScope
 import com.crosspaste.ui.search.keyboardHighlightRing
-import com.crosspaste.ui.theme.AppUISize.medium
-import com.crosspaste.ui.theme.AppUISize.tiny
+import com.crosspaste.ui.theme.AppUISize.small3X
 import com.crosspaste.ui.theme.AppUISize.tiny3X
-import com.crosspaste.ui.theme.AppUISize.xxLarge
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.time.Duration.Companion.milliseconds
@@ -133,71 +138,83 @@ fun SearchTagsView() {
         if (isTagBarFocused) lazyListState.scrollIntoView(highlightIndex)
     }
 
-    LazyRow(
-        state = lazyListState,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .focusRequester(tagBarFocusRequester)
-                .onFocusChanged {
-                    pasteSelectionViewModel.updateFocus(FocusedElement.TAG_BAR, it.isFocused)
-                }.focusable(),
-        // Room for the keyboard highlight ring, which the row clips along its scroll axis
-        contentPadding = PaddingValues(horizontal = tiny3X),
-        horizontalArrangement = Arrangement.spacedBy(tiny),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        itemsIndexed(dragState.displayList, key = { _, item -> item.id }) { _, tag ->
-            SearchTagItem(
-                tag = tag,
-                isSelected = tag.id == searchBaseParams.tag,
-                isHighlighted = isTagBarFocused && tag.id == highlightedTagId,
-                isDragging = dragState.isDragging(tag.id),
-                isEditing = editingMap[tag.id] == true,
-                dragOffsetX = { dragState.dragOffsetX },
-                contextMenuItemsFor = tagMenuService::menuItemsProvider,
-                onTagClick = { pasteSearchViewModel.updateTag(tag.id) },
-                onSubmitName = { name ->
-                    if (name.isBlank()) {
-                        pasteTagDao.deletePasteTagBlock(tag.id)
-                    } else {
-                        pasteTagDao.updatePasteTagName(tag.id, name)
-                    }
-                    // The name field held focus and is about to leave the composition
-                    pasteSelectionViewModel.requestPasteListFocus()
-                },
-                onDragStart = { initialDrift -> dragState.startDrag(tag.id, initialDrift.x) },
-                onDragMove = { deltaX -> dragState.handleDragMove(deltaX, lazyListState.layoutInfo) },
-                onDragEnd = {
-                    dragState.finalizeDrag(tagList)?.let { finalOrder ->
-                        scope.launch { pasteTagDao.updatePasteTagsSortOrder(finalOrder) }
-                    }
-                },
-                onDragCancel = { dragState.cancelDrag(tagList) },
-            )
-        }
-
-        newTag?.let {
-            item {
-                NewTagChip(
-                    tag = it,
-                    onSubmit = { name ->
-                        newTag = null
-                        if (!name.isBlank()) {
-                            pasteTagDao.createPasteTag(name, it.color)
+        // Paste's leading "Clipboard" chip: the unfiltered history, active while no tag is.
+        // Mouse-only, outside the keyboard-walked tag indices below.
+        AllItemsChip(
+            label = copywriter.getText("pasteboard"),
+            isSelected = searchBaseParams.tag == null,
+            onClick = { if (searchBaseParams.tag != null) pasteSearchViewModel.updateTag(null) },
+        )
+        LazyRow(
+            state = lazyListState,
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .focusRequester(tagBarFocusRequester)
+                    .onFocusChanged {
+                        pasteSelectionViewModel.updateFocus(FocusedElement.TAG_BAR, it.isFocused)
+                    }.focusable(),
+            // Room for the keyboard highlight ring, which the row clips along its scroll axis
+            contentPadding = PaddingValues(horizontal = tiny3X),
+            horizontalArrangement = Arrangement.spacedBy(small3X),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(dragState.displayList, key = { _, item -> item.id }) { _, tag ->
+                SearchTagItem(
+                    tag = tag,
+                    isSelected = tag.id == searchBaseParams.tag,
+                    isHighlighted = isTagBarFocused && tag.id == highlightedTagId,
+                    isDragging = dragState.isDragging(tag.id),
+                    isEditing = editingMap[tag.id] == true,
+                    dragOffsetX = { dragState.dragOffsetX },
+                    contextMenuItemsFor = tagMenuService::menuItemsProvider,
+                    onTagClick = { pasteSearchViewModel.updateTag(tag.id) },
+                    onSubmitName = { name ->
+                        if (name.isBlank()) {
+                            pasteTagDao.deletePasteTagBlock(tag.id)
+                        } else {
+                            pasteTagDao.updatePasteTagName(tag.id, name)
                         }
-                        PasteTagScope.resetEditing()
+                        // The name field held focus and is about to leave the composition
                         pasteSelectionViewModel.requestPasteListFocus()
                     },
+                    onDragStart = { initialDrift -> dragState.startDrag(tag.id, initialDrift.x) },
+                    onDragMove = { deltaX -> dragState.handleDragMove(deltaX, lazyListState.layoutInfo) },
+                    onDragEnd = {
+                        dragState.finalizeDrag(tagList)?.let { finalOrder ->
+                            scope.launch { pasteTagDao.updatePasteTagsSortOrder(finalOrder) }
+                        }
+                    },
+                    onDragCancel = { dragState.cancelDrag(tagList) },
                 )
             }
-        }
 
-        item {
-            AddTagChip(
-                isHighlighted = isTagBarFocused && highlightIndex == tagList.size,
-                onClick = ::startNewTag,
-            )
+            newTag?.let {
+                item {
+                    NewTagChip(
+                        tag = it,
+                        onSubmit = { name ->
+                            newTag = null
+                            if (!name.isBlank()) {
+                                pasteTagDao.createPasteTag(name, it.color)
+                            }
+                            PasteTagScope.resetEditing()
+                            pasteSelectionViewModel.requestPasteListFocus()
+                        },
+                    )
+                }
+            }
+
+            item {
+                AddTagChip(
+                    isHighlighted = isTagBarFocused && highlightIndex == tagList.size,
+                    onClick = ::startNewTag,
+                )
+            }
         }
     }
 }
@@ -283,20 +300,54 @@ private fun AddTagChip(
     isHighlighted: Boolean,
     onClick: () -> Unit,
 ) {
-    AssistChip(
+    // A bare gray plus, like Paste's; a faint fill on hover is the only chrome
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    Box(
+        modifier =
+            Modifier
+                .keyboardHighlightRing(isHighlighted)
+                .size(SearchBarStyle.controlHeight)
+                .clip(SearchBarStyle.controlShape)
+                .background(if (isHovered) SearchBarStyle.hoverFill else Color.Transparent)
+                .hoverable(interactionSource)
+                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .nonFocusable(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = MaterialSymbols.Rounded.Add,
+            contentDescription = "Add",
+            modifier = Modifier.size(SearchBarStyle.iconSize),
+            tint = SearchBarStyle.iconTint,
+        )
+    }
+}
+
+@Composable
+private fun AllItemsChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+) {
+    SearchBarChip(
+        // Keeps clear of the tag row's highlight-ring padding
+        modifier = Modifier.padding(end = tiny3X),
+        isSelected = isSelected,
         onClick = onClick,
-        label = {
-            Icon(
-                imageVector = MaterialSymbols.Rounded.Add,
-                contentDescription = "Add",
-                modifier = Modifier.size(medium),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        },
-        modifier = Modifier.keyboardHighlightRing(isHighlighted).height(xxLarge).nonFocusable(),
-        border = null,
-        shape = CircleShape,
-    )
+    ) {
+        Icon(
+            imageVector = MaterialSymbols.Rounded.History,
+            contentDescription = null,
+            modifier = Modifier.size(SearchBarStyle.iconSize),
+            tint = SearchBarStyle.labelColor,
+        )
+        Text(
+            text = label,
+            style = searchBarChipTextStyle(),
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -318,8 +369,8 @@ private fun Modifier.tagDragVisuals(
                 // Lift effect + solid background so the dragged chip clearly highlights
                 // on long-press and occludes neighbors.
                 Modifier
-                    .shadow(elevation = tiny3X, shape = CircleShape)
-                    .background(color = backgroundColor, shape = CircleShape)
+                    .shadow(elevation = tiny3X, shape = SearchBarStyle.controlShape)
+                    .background(color = backgroundColor, shape = SearchBarStyle.controlShape)
             } else {
                 Modifier
             },

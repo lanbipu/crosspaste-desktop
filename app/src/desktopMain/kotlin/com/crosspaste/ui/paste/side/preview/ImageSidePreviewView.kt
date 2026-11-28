@@ -1,10 +1,7 @@
 package com.crosspaste.ui.paste.side.preview
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
@@ -32,16 +29,11 @@ import com.crosspaste.paste.item.externalFolderName
 import com.crosspaste.paste.item.getFilePaths
 import com.crosspaste.path.UserDataPathProvider
 import com.crosspaste.ui.LocalDesktopAppSizeValueState
-import com.crosspaste.ui.base.ImageFileFormat
-import com.crosspaste.ui.base.ImageFileSize
-import com.crosspaste.ui.base.ImageInfoLabel
-import com.crosspaste.ui.base.ImageResolution
 import com.crosspaste.ui.base.SmartImageDisplayStrategy
 import com.crosspaste.ui.paste.PasteDataScope
-import com.crosspaste.ui.theme.AppUISize.medium
 import com.crosspaste.ui.theme.AppUISize.small2X
-import com.crosspaste.ui.theme.AppUISize.tiny3X
-import com.crosspaste.utils.extension
+import com.crosspaste.ui.theme.AppUISize.tiny
+import com.crosspaste.ui.theme.AppUISize.xxxLarge
 import com.crosspaste.utils.getFileUtils
 import com.crosspaste.utils.ioDispatcher
 import kotlinx.coroutines.withContext
@@ -92,7 +84,11 @@ fun PasteDataScope.ImageSidePreviewView() {
     val targetUiSize = LocalDesktopAppSizeValueState.current.sidePasteContentSize
     val targetSizePx =
         with(density) {
-            Size(targetUiSize.width.toPx(), targetUiSize.height.toPx())
+            // The image box below is inset by the card padding and the footer
+            Size(
+                (targetUiSize.width - small2X * 2).toPx().coerceAtLeast(1f),
+                (targetUiSize.height - small2X - xxxLarge).toPx().coerceAtLeast(1f),
+            )
         }
 
     val intSize by produceState<IntSize?>(initialValue = null, key1 = imagePath) {
@@ -103,13 +99,29 @@ fun PasteDataScope.ImageSidePreviewView() {
         value = withContext(ioDispatcher) { fileUtils.getFileSize(imagePath) }
     }
 
-    val fileFormat = remember(imagePath) { imagePath.extension }
+    val footerText =
+        remember(intSize, fileSize, externalFolderName) {
+            sideImageFooterText(
+                width = intSize?.width,
+                height = intSize?.height,
+                fileSize = fileSize,
+                formatBytes = fileUtils::formatBytes,
+                folderLabel = externalFolderName?.let { copywriter.getText("in_folder", it) },
+            )
+        }
 
     SidePasteLayoutView(
-        pasteBottomContent = {},
+        pasteBottomContent = {
+            BottomGradient(footerText)
+        },
     ) {
+        // Paste-style image card: the picture sits inset on the plain card background,
+        // clear of the one-line gray footer, instead of under badge chips
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = small2X, top = small2X, end = small2X, bottom = xxxLarge),
             contentAlignment = Alignment.Center,
         ) {
             if (imagePath.isAnimatedImage()) {
@@ -132,14 +144,6 @@ fun PasteDataScope.ImageSidePreviewView() {
             }
 
             ImageCountBadge(imageCount)
-
-            ImageInfoLabels(
-                externalFolderName = externalFolderName,
-                fileFormat = fileFormat,
-                intSize = intSize,
-                fileSize = fileSize,
-                copywriter = copywriter,
-            )
         }
     }
 }
@@ -152,38 +156,8 @@ private fun BoxScope.ImageCountBadge(imageCount: Long) {
         modifier =
             Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = medium, end = medium),
+                .padding(top = tiny, end = tiny),
     ) {
         Text(label)
-    }
-}
-
-@Composable
-private fun BoxScope.ImageInfoLabels(
-    externalFolderName: String?,
-    fileFormat: String,
-    intSize: IntSize?,
-    fileSize: Long,
-    copywriter: GlobalCopywriter,
-) {
-    Column(
-        modifier =
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = small2X),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(tiny3X),
-    ) {
-        externalFolderName?.let { folderName ->
-            ImageInfoLabel(text = copywriter.getText("in_folder", folderName))
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(tiny3X, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(tiny3X),
-        ) {
-            ImageFileFormat(format = fileFormat)
-            ImageResolution(imageSize = intSize)
-            ImageFileSize(fileSize = fileSize)
-        }
     }
 }

@@ -53,7 +53,7 @@ import com.crosspaste.ui.base.SidePasteTypeIconView
 import com.crosspaste.ui.base.darkSideBarColors
 import com.crosspaste.ui.base.lightSideBarColors
 import com.crosspaste.ui.paste.PasteDataScope
-import com.crosspaste.ui.theme.AppUISize.medium
+import com.crosspaste.ui.theme.AppUISize.small2X
 import com.crosspaste.ui.theme.DesktopAppUIFont
 import com.crosspaste.utils.ColorAccessibility.getBestTextColor
 import com.crosspaste.utils.DateUtils
@@ -158,7 +158,7 @@ fun PasteDataScope.SidePasteTitleView() {
                     .fillMaxWidth()
                     .height(sideTitleHeight)
                     .background(background)
-                    .padding(start = medium),
+                    .padding(start = small2X),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {

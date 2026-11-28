@@ -842,7 +842,7 @@ class CliRoutingTest {
                 }
 
             assertEquals(HttpStatusCode.BadRequest, response.status)
-            assertEquals(332, fixture.currentConfig.searchWindowHeight)
+            assertEquals(328, fixture.currentConfig.searchWindowHeight)
             verify(exactly = 0) { fixture.configManager.updateConfig(any<String>(), any()) }
         }
     }

@@ -92,6 +92,7 @@ private fun PasteSelectionViewModel.dispatchKey(
             zone = focusedElement.value,
             isSearchCaretAtEnd = isSearchCaretAtEnd,
             isTypeMenuOpen = typeMenuIndex.value != null,
+            isTypeFilterVisible = isTypeFilterVisible,
         )
     val action = resolveSearchWindowKey(phase, state, stroke) ?: return false
     when (action) {

@@ -31,7 +31,6 @@ import com.composables.icons.materialsymbols.rounded.Broken_image
 import com.crosspaste.image.coil.ImageItem
 import com.crosspaste.paste.item.PasteFileCoordinate
 import com.crosspaste.ui.base.SmartImageDisplayStrategy
-import com.crosspaste.ui.base.TransparentBackground
 import com.crosspaste.ui.theme.AppUISize.gigantic
 import com.crosspaste.ui.theme.AppUISize.tiny
 import okio.Path
@@ -87,7 +86,6 @@ fun BoxScope.StaticImageSidePreview(
                             srcSize = Size(intrinsicSize.width, intrinsicSize.height),
                             dstSize = targetSizePx,
                         )
-                    TransparentBackground(modifier = Modifier.matchParentSize())
                     SubcomposeAsyncImageContent(
                         contentScale = displayResult.contentScale,
                         alignment = displayResult.alignment,

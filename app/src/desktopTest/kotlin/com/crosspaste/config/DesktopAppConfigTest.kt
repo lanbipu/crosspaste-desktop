@@ -22,7 +22,7 @@ class DesktopAppConfigTest {
         assertFalse(config.enableDebugMode)
         assertTrue(config.isFollowSystemTheme)
         assertFalse(config.isDarkTheme)
-        assertEquals(332, config.searchWindowHeight)
+        assertEquals(328, config.searchWindowHeight)
         assertTrue(config.showDockIcon)
         assertTrue(config.showInstallCliPrompt)
         assertFalse(config.showPastePanelButton)
@@ -142,7 +142,7 @@ class DesktopAppConfigTest {
                 """{"language":"zh"}""",
             )
 
-        assertEquals(332, config.searchWindowHeight)
+        assertEquals(328, config.searchWindowHeight)
     }
 
     @Test

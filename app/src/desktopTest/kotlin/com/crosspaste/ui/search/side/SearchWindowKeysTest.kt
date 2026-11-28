@@ -67,6 +67,20 @@ class SearchWindowKeysTest {
     }
 
     @Test
+    fun `tab steps over the type filter while the search field is collapsed`() {
+        fun tab(
+            zone: FocusedElement,
+            shift: Boolean,
+        ) = resolveSearchWindowKey(
+            KeyPhase.PREVIEW,
+            SearchKeyState(zone, isTypeFilterVisible = false),
+            SearchKeyStroke(Key.Tab, isShiftPressed = shift),
+        )
+        assertEquals(SearchWindowKeyAction.FOCUS_TAG_BAR, tab(FocusedElement.SEARCH_INPUT, shift = false))
+        assertEquals(SearchWindowKeyAction.FOCUS_SEARCH_INPUT, tab(FocusedElement.TAG_BAR, shift = true))
+    }
+
+    @Test
     fun `tab is left alone outside the zones and with other modifiers`() {
         assertNull(preview(FocusedElement.NONE, Key.Tab))
         assertNull(preview(FocusedElement.SEARCH_INPUT, SearchKeyStroke(Key.Tab, isCtrlPressed = true)))

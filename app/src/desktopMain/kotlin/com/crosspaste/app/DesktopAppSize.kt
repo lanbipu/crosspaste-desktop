@@ -45,7 +45,7 @@ class DesktopAppSize(
 
     companion object {
 
-        // Reasonable range around the 332dp default (roughly ±25%)
+        // Reasonable range around the 328dp default (roughly ±25%)
         const val MIN_SEARCH_WINDOW_HEIGHT: Int = 250
         const val MAX_SEARCH_WINDOW_HEIGHT: Int = 420
 
@@ -90,9 +90,9 @@ class DesktopAppSize(
             )
         }
 
-        // Title bar height as a fixed proportion of the square paste card,
-        // matching the original 60dp title on a 252dp card at the 332dp default
-        private const val SIDE_TITLE_HEIGHT_RATIO: Float = 60f / 252f
+        // Title bar height as a fixed proportion of the square paste card:
+        // a 52dp title on the 240dp card produced by the 328dp default
+        private const val SIDE_TITLE_HEIGHT_RATIO: Float = 52f / 240f
 
         private fun createAppSizeValue(
             searchWindowHeight: Int,
@@ -128,7 +128,8 @@ class DesktopAppSize(
                     .coerceIn(MIN_SEARCH_WINDOW_HEIGHT, MAX_SEARCH_WINDOW_HEIGHT)
                     .dp
             val sideSearchTopBarHeight: Dp = 64.dp
-            val sideSearchPaddingSize: Dp = 16.dp
+            // Gap between cards and below the card row
+            val sideSearchPaddingSize: Dp = 24.dp
 
             // --- Paste Panel ---
             val pastePanelSize = DpSize(300.dp, 420.dp)

@@ -10,7 +10,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Size
 import com.crosspaste.app.UserAttentionService
 import com.crosspaste.ui.base.SmartImageDisplayStrategy
-import com.crosspaste.ui.base.TransparentBackground
 import okio.Path
 
 @Composable
@@ -25,8 +24,6 @@ fun BoxScope.AnimatedImageSidePreview(
     // main window's visibility is irrelevant here, and watching it would keep
     // the frame loop running while the GIF is not actually on screen.
     val isAttentive by userAttentionService.isSearchWindowVisible.collectAsState()
-
-    TransparentBackground(modifier = Modifier.matchParentSize())
 
     SkiaAnimatedImageView(
         path = imagePath,
