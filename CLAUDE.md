@@ -34,16 +34,26 @@ First startup downloads JBR (JetBrains Runtime) and gradle dependencies automati
 ### Multi-Platform Strategy
 CrossPaste is a cross-platform product covering Desktop (this repo) and Mobile (Android/iOS, separate private repos). The `commonMain` code is designed to be shared across both Desktop and Mobile platforms — it gets copied to the mobile projects. When modifying `commonMain` code, always consider mobile compatibility: avoid desktop-only APIs, keep interfaces platform-agnostic, and ensure changes won't break mobile consumers.
 
+### Gradle Modules
+- `core`: Lowest-level shared code (DTOs, serializers, crypto, pairing protocol v3 / SPAKE2). Targets JVM, JS, and Kotlin/Native
+- `shared`: Depends on `core`; SQLDelight database, config, paths, tasks. Targets JVM and Kotlin/Native
+- `app`: The Compose Desktop application; depends on `shared`
+- `shared-ui`: Placeholder for cross-platform Compose components (currently near-empty)
+- `cli`: Standalone Kotlin/Native CLI (macOS/Linux/Windows); no project dependencies, talks to the running desktop app over HTTP via `CliClient`
+- `web`: Chrome extension (React + Vite + TypeScript); consumes `core` compiled to a JS library
+- `e2e`: End-to-end tests against `app`
+
 ### Key Source Directories
 - `app/src/commonMain/kotlin/`: Shared business logic across Desktop and Mobile platforms
 - `app/src/desktopMain/kotlin/`: Desktop-specific implementations
 - `app/src/desktopTest/kotlin/`: Desktop platform tests
-- `app/src/commonMain/sqldelight/`: Database schema definitions
+- `shared/src/commonMain/sqldelight/`: Database schema definitions
 
 ### Core Module Organization
 The application follows a modular architecture defined in `CrossPasteModule.kt`:
 
 - **appModule()**: Core application services and managers
+- **extensionModule()**: Optional extensions (e.g. OCR)
 - **sqlDelightModule()**: Database layer and DAOs
 - **networkModule()**: Client/server networking with encryption
 - **securityModule()**: Cryptographic services and secure storage
@@ -60,11 +70,13 @@ The application follows a modular architecture defined in `CrossPasteModule.kt`:
 - **Secure Communication**: End-to-end encryption for cross-device sync
 
 ### Database Schema
-SQLDelight manages database schema in `.sq` files:
+SQLDelight manages database schema in `.sq` files under `shared/src/commonMain/sqldelight/com/crosspaste/db/`:
 - `PasteDatabase.sq`: Main paste item storage
 - `PasteTaskDatabase.sq`: Background task management
+- `PluginDatabase.sq`: User consent records for local plugins
 - `SecureDatabase.sq`: Encrypted data storage
 - `SyncRuntimeInfoDatabase.sq`: Device synchronization state
+- `TagDatabase.sq`: Paste tags
 
 ### Native Platform Integration
 - **macOS**: Swift integration via `MacosApi.swift` compiled to dylib
