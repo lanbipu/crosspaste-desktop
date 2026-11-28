@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# Build CrossPaste from source (PRODUCTION env) and install it into /Applications.
+#
+# Local-only helper for running a personal build on this Mac. Official releases
+# are packaged by Conveyor on macOS 26 CI; this script reproduces the parts of
+# that result a plain `app:createDistributable` misses:
+#
+#   * Gradle runs on the pinned JBR from app/jbr.yaml (downloaded and
+#     checksum-verified here), because Compose packaging rejects Homebrew JDKs.
+#   * The jlink-trimmed runtime lacks java.sql / java.management / jdk.unsupported,
+#     so the bundle's runtime is replaced with the full JBR (as shipped officially).
+#   * PRODUCTION resolves libcrypto at <resources>/runtime/Contents/Home/lib
+#     (Conveyor layout), i.e. Contents/app/runtime/... in a Compose bundle;
+#     without it pairing v3 is disabled.
+#   * MacosApi.swift uses macOS 26 SDK APIs (NSGlassEffectView). With an older
+#     SDK the dylib is compiled from a copy that drops the Liquid Glass branch
+#     (falls back to NSVisualEffectView, which is what macOS < 26 uses anyway).
+#   * Java ignores HTTPS_PROXY, so a detected proxy is passed to Gradle, and
+#     dependency downloads are retried on flaky networks.
+#   * The result is ad-hoc signed (no hardened runtime) for local use.
+#
+# Usage: scripts/install-local-macos.sh [--no-launch] [--skip-build]
+#   --no-launch   install but do not start the app
+#   --skip-build  reuse the last app:createDistributable output
+#
+# Environment:
+#   INSTALL_DIR        install location (default /Applications)
+#   CROSSPASTE_PROXY   host:port for Gradle/curl, or "none" (default: HTTPS_PROXY,
+#                      then the macOS system HTTPS proxy)
+#   GRADLE_RETRIES     Gradle attempts on network errors (default 5)
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+INSTALL_DIR="${INSTALL_DIR:-/Applications}"
+APP_NAME="CrossPaste.app"
+GRADLE_RETRIES="${GRADLE_RETRIES:-5}"
+LAUNCH=1
+SKIP_BUILD=0
+
+for arg in "$@"; do
+    case "$arg" in
+        --no-launch) LAUNCH=0 ;;
+        --skip-build) SKIP_BUILD=1 ;;
+        -h | --help)
+            sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+log() { printf '\n==> %s\n' "$*"; }
+warn() { printf 'WARN: %s\n' "$*" >&2; }
+die() {
+    printf 'ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+[ "$(uname -s)" = "Darwin" ] || die "macOS only"
+command -v swiftc > /dev/null || die "swiftc not found; install Xcode Command Line Tools (xcode-select --install)"
+
+case "$(uname -m)" in
+    arm64)
+        JBR_KEY=osx-aarch64
+        OPENSSL_TARGET=macos-arm64
+        SWIFT_TARGET=arm64-apple-macos11
+        ARCH_DIR=darwin-aarch64
+        ;;
+    x86_64)
+        JBR_KEY=osx-x64
+        OPENSSL_TARGET=macos-x64
+        SWIFT_TARGET=x86_64-apple-macos10.15
+        ARCH_DIR=darwin-x86-64
+        ;;
+    *) die "unsupported architecture $(uname -m)" ;;
+esac
+
+WORK="$(mktemp -d -t crosspaste-install)"
+trap 'rm -rf "$WORK"' EXIT
+BUILD_LOG="$ROOT/app/build/local-install-gradle.log"
+
+# region Proxy
+detect_proxy() {
+    if [ -n "${CROSSPASTE_PROXY:-}" ]; then
+        [ "$CROSSPASTE_PROXY" = "none" ] || echo "$CROSSPASTE_PROXY"
+        return
+    fi
+    local p="${HTTPS_PROXY:-${https_proxy:-}}"
+    if [ -n "$p" ]; then
+        p="${p#*://}"
+        p="${p%%/*}"
+        echo "${p##*@}"
+        return
+    fi
+    local sys
+    sys="$(scutil --proxy 2> /dev/null || true)"
+    if echo "$sys" | awk '$1 == "HTTPSEnable" { e = $3 } END { exit e != 1 }'; then
+        local host port
+        host="$(echo "$sys" | awk '$1 == "HTTPSProxy" { print $3 }')"
+        port="$(echo "$sys" | awk '$1 == "HTTPSPort" { print $3 }')"
+        if [ -n "$host" ] && [ -n "$port" ]; then
+            echo "$host:$port"
+        fi
+    fi
+    return 0
+}
+
+PROXY="$(detect_proxy)"
+GRADLE_ARGS=(
+    -Dorg.gradle.internal.repository.max.retries=10
+    -Dorg.gradle.internal.repository.initial.backoff=2000
+)
+CURL_ARGS=(-fL --retry 5 --retry-all-errors)
+if [ -n "$PROXY" ]; then
+    PROXY_HOST="${PROXY%:*}"
+    PROXY_PORT="${PROXY##*:}"
+    GRADLE_ARGS+=(
+        "-Dhttp.proxyHost=$PROXY_HOST" "-Dhttp.proxyPort=$PROXY_PORT"
+        "-Dhttps.proxyHost=$PROXY_HOST" "-Dhttps.proxyPort=$PROXY_PORT"
+        "-Dhttp.nonProxyHosts=localhost|127.0.0.1|*.local"
+    )
+    CURL_ARGS+=(--proxy "http://$PROXY")
+    echo "Using proxy $PROXY"
+fi
+# endregion
+
+# region JBR
+# Reads `<field>` under the two-space-indented `<key>:` block of a yaml file.
+yaml_field() {
+    awk -v key="  $2:" -v field="$3:" '
+        $0 == key { found = 1; next }
+        found && /^  [^ ]/ { exit }
+        found && $1 == field { print $2; exit }
+    ' "$1"
+}
+
+JBR_URL="$(yaml_field app/jbr.yaml "$JBR_KEY" url)"
+JBR_SHA512="$(yaml_field app/jbr.yaml "$JBR_KEY" sha512)"
+[ -n "$JBR_URL" ] && [ -n "$JBR_SHA512" ] || die "no $JBR_KEY entry in app/jbr.yaml"
+JBR_TAR="app/jbr/$(basename "$JBR_URL")"
+JBR_DIR="app/jbr/extracted/$(basename "$JBR_URL" .tar.gz)"
+
+mkdir -p app/jbr/extracted
+if [ ! -f "$JBR_TAR" ]; then
+    log "Downloading $(basename "$JBR_URL")"
+    curl "${CURL_ARGS[@]}" -o "$JBR_TAR.part" "$JBR_URL"
+    mv "$JBR_TAR.part" "$JBR_TAR"
+fi
+echo "$JBR_SHA512  $JBR_TAR" | shasum -a 512 -c - > /dev/null || {
+    rm -f "$JBR_TAR"
+    die "JBR checksum mismatch; deleted $JBR_TAR, rerun to download again"
+}
+if [ ! -x "$JBR_DIR/Contents/Home/bin/java" ]; then
+    log "Extracting JBR"
+    rm -rf "$JBR_DIR"
+    tar -xzf "$JBR_TAR" -C app/jbr/extracted
+fi
+[ -x "$JBR_DIR/Contents/Home/bin/java" ] || die "JBR not found at $JBR_DIR after extraction"
+export JAVA_HOME="$ROOT/$JBR_DIR/Contents/Home"
+# endregion
+
+if [ "$SKIP_BUILD" -eq 0 ]; then
+    # region Swift dylib
+    log "Compiling libMacosApi.dylib"
+    SWIFT_SRC="app/src/desktopMain/swift/MacosApi.swift"
+    SWIFT_OUT="app/build/generated/swift/$ARCH_DIR/libMacosApi.dylib"
+    mkdir -p "$(dirname "$SWIFT_OUT")"
+    if ! swiftc -emit-library "$SWIFT_SRC" -target "$SWIFT_TARGET" -o "$SWIFT_OUT" 2> "$WORK/swift.log"; then
+        grep -q 'NSGlassEffect' "$WORK/swift.log" || {
+            cat "$WORK/swift.log" >&2
+            die "swiftc failed"
+        }
+        warn "SDK $(xcrun --show-sdk-version) lacks macOS 26 Liquid Glass APIs; building without them"
+        sed 's/#if arch(arm64)/#if compiler(>=6.2)/' "$SWIFT_SRC" > "$WORK/MacosApi.swift"
+        swiftc -emit-library "$WORK/MacosApi.swift" -target "$SWIFT_TARGET" -o "$SWIFT_OUT"
+    fi
+    # endregion
+
+    # region Gradle
+    log "Building app (PRODUCTION), log: $BUILD_LOG"
+    mkdir -p "$(dirname "$BUILD_LOG")"
+    built=0
+    for ((attempt = 1; attempt <= GRADLE_RETRIES; attempt++)); do
+        if ./gradlew "${GRADLE_ARGS[@]}" \
+            app:createDistributable app:prepareOpenSslLibs -x compileSwift \
+            -PappEnv=PRODUCTION "-PopenSslTargets=$OPENSSL_TARGET" \
+            --console=plain > "$BUILD_LOG" 2>&1; then
+            built=1
+            break
+        fi
+        if ! grep -qE 'Could not (GET|HEAD|resolve|download)|handshake|Connection reset|timed out' "$BUILD_LOG"; then
+            grep -v '^w: ' "$BUILD_LOG" | grep -A20 'What went wrong' >&2 || tail -40 "$BUILD_LOG" >&2
+            die "Gradle build failed"
+        fi
+        warn "network error on attempt $attempt/$GRADLE_RETRIES, retrying"
+    done
+    [ "$built" -eq 1 ] || die "Gradle build kept failing on network errors; see $BUILD_LOG"
+    ./gradlew --stop > /dev/null 2>&1 || true
+    # endregion
+fi
+
+# region Stage bundle
+BUILT_APP="app/build/compose/binaries/main/app/crosspaste.app"
+LIBCRYPTO="app/openssl/$OPENSSL_TARGET/libcrypto.3.dylib"
+[ -d "$BUILT_APP" ] || die "$BUILT_APP not found; run without --skip-build"
+[ -f "$LIBCRYPTO" ] || die "$LIBCRYPTO not found; run without --skip-build"
+
+log "Assembling $APP_NAME"
+STAGE="$WORK/$APP_NAME"
+cp -R "$BUILT_APP" "$STAGE"
+rm -rf "$STAGE/Contents/runtime"
+cp -R "$JBR_DIR" "$STAGE/Contents/runtime"
+chmod -R u+w "$STAGE"
+rm -rf "$STAGE/Contents/runtime/Contents/Home/"{jmods,include,demo,man}
+mkdir -p "$STAGE/Contents/app/runtime/Contents/Home/lib"
+cp "$LIBCRYPTO" "$STAGE/Contents/app/runtime/Contents/Home/lib/"
+xattr -cr "$STAGE"
+codesign --force --deep --sign - "$STAGE" 2> /dev/null
+codesign --verify --deep --strict "$STAGE" || die "code signature verification failed"
+# endregion
+
+# region Install
+TARGET="$INSTALL_DIR/$APP_NAME"
+if pgrep -f "$TARGET/Contents/MacOS/" > /dev/null; then
+    log "Quitting running CrossPaste"
+    osascript -e 'quit app "CrossPaste"' > /dev/null 2>&1 || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -f "$TARGET/Contents/MacOS/" > /dev/null || break
+        sleep 1
+    done
+    pkill -f "$TARGET/Contents/MacOS/" || true
+    sleep 1
+fi
+
+log "Installing to $TARGET"
+rm -rf "$TARGET"
+ditto "$STAGE" "$TARGET"
+# endregion
+
+if [ "$LAUNCH" -eq 0 ]; then
+    echo "Installed. Start it with: open \"$TARGET\""
+    exit 0
+fi
+
+# region Launch check
+APP_LOG="$HOME/Library/Application Support/CrossPaste/logs/crosspaste.log"
+start_line=0
+[ -f "$APP_LOG" ] && start_line="$(wc -l < "$APP_LOG" | tr -d ' ')"
+log "Launching"
+open "$TARGET"
+
+new_lines() { [ -f "$APP_LOG" ] && tail -n "+$((start_line + 1))" "$APP_LOG" || true; }
+started=0
+for _ in $(seq 1 60); do
+    if new_lines | grep -q 'Server started at port'; then
+        started=1
+        break
+    fi
+    sleep 1
+done
+
+[ "$started" -eq 1 ] || die "app did not report 'Server started' within 60s; check $APP_LOG"
+new_lines | grep -q 'pairing v3 libcrypto loaded' ||
+    warn "pairing v3 libcrypto not loaded; check $APP_LOG"
+errors="$(new_lines | grep -c ' ERROR ' || true)"
+echo "CrossPaste is running ($(new_lines | grep -o 'Server started at port [0-9]*' | head -1)); ERROR lines since launch: $errors"
+# endregion
