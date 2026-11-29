@@ -20,6 +20,7 @@ Customizations live on `my-custom` across three main areas (keep new features co
 - **Card styling & typography**:
   - `ui/paste/side/preview/SideCardBackground.kt` — dark card surface colors (`#141414`) separated from window background.
   - `ui/paste/side/preview/SideCardTexts.kt` — card metadata/footer text helpers (with `SideCardTextsTest.kt`).
+  - `ui/paste/side/preview/SidePasteTitleView.kt` (with `SidePasteTitleViewTest.kt`) — uses full header width (`fillMaxWidth()` / `.weight(1f)`) instead of `IntrinsicSize.Min` so multi-word/CJK card titles and inline editing display 10+ Chinese characters cleanly.
   - `ui/theme/DesktopAppUIFont.kt` — unified smaller card font scale (plain text, HTML, RTF).
   - `ui/paste/side/preview/ImageSidePreviewView.kt`, `BottomGradient.kt`, `UrlSidePreviewView.kt`, `FilesSidePreviewView.kt` — transparency checkerboard + `W × H` footer, inset non-strip images (strips ≥ 4:1 span full width), soft vertical gradient + site icon for links, gray file paths.
   - `image/DesktopIconColorExtractor.kt` (with `DesktopIconColorExtractorTest.kt`) — keeps achromatic/translucent-glass app icons (e.g. Ghostty) light neutral gray (`#D9D9D9`) instead of boosting saturation to red.

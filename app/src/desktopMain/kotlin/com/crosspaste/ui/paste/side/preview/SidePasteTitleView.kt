@@ -5,14 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -34,11 +32,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import com.crosspaste.i18n.GlobalCopywriter
 import com.crosspaste.image.DesktopIconColorExtractor
 import com.crosspaste.notification.MessageType
@@ -152,150 +153,205 @@ fun PasteDataScope.SidePasteTitleView() {
         text = editedTextValue.text,
         enabled = titleOverflowed && !isEditing,
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(sideTitleHeight)
-                    .background(background)
-                    .padding(start = small2X),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Row(
-                    modifier = Modifier.wrapContentSize().width(IntrinsicSize.Min),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Start,
-                ) {
-                    if (isEditing) {
-                        val customTextSelectionColors =
-                            remember(onBackground) {
-                                TextSelectionColors(
-                                    handleColor = onBackground,
-                                    backgroundColor = onBackground.copy(alpha = 0.3f),
-                                )
-                            }
-
-                        var hadFocus by remember(pasteData.id) { mutableStateOf(false) }
-
-                        val committer =
-                            remember(pasteData.id) {
-                                TitleEditCommitter(scope) { name ->
-                                    updatePasteItemHelper
-                                        .updateName(currentPasteData, name, currentPasteItem)
-                                        .map { }
-                                }
-                            }
-
-                        val completeEditing: () -> Unit = {
-                            committer.commit(
-                                text = editedTextValue.text,
-                                onRevert = {
-                                    // Revert to the original name if empty
-                                    editedTextValue =
-                                        TextFieldValue(
-                                            text = pasteboardName,
-                                            selection = TextRange(pasteboardName.length),
-                                        )
-                                    isEditing = false
-                                },
-                                onSaved = { savedName ->
-                                    pasteboardName = savedName
-                                    editedTextValue =
-                                        TextFieldValue(
-                                            text = savedName,
-                                            selection = TextRange(savedName.length),
-                                        )
-                                    isEditing = false
-                                },
-                                onFailure = {
-                                    notificationManager.sendNotification(
-                                        title = { copywriter.getText("save_failed") },
-                                        messageType = MessageType.Error,
-                                    )
-                                },
-                            )
-                        }
-
-                        CompositionLocalProvider(LocalTextSelectionColors provides customTextSelectionColors) {
-                            BasicTextField(
-                                value = editedTextValue,
-                                onValueChange = { editedTextValue = it },
-                                modifier =
-                                    Modifier
-                                        .focusRequester(focusRequester)
-                                        .onFocusChanged { state ->
-                                            if (state.isFocused) {
-                                                hadFocus = true
-                                            } else if (hadFocus) {
-                                                hadFocus = false
-                                                // Losing focus (e.g. clicking elsewhere) commits the edit
-                                                completeEditing()
-                                            }
-                                        }.weight(1f, fill = false),
-                                textStyle =
-                                    DesktopAppUIFont.sidePasteTitleTextStyle.copy(
-                                        color = onBackground,
-                                    ),
-                                cursorBrush = SolidColor(onBackground),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions =
-                                    KeyboardActions(
-                                        onDone = { completeEditing() },
-                                    ),
-                            )
-                        }
-
-                        // Autofocus and select all when entering edit mode
-                        LaunchedEffect(Unit) {
-                            focusRequester.requestFocus()
-                            // Set selection to cover the entire text length
-                            editedTextValue =
-                                editedTextValue.copy(
-                                    selection = TextRange(0, editedTextValue.text.length),
-                                )
-                        }
-                    } else {
-                        Text(
-                            modifier =
-                                Modifier.clickable {
-                                    isEditing = true
-                                },
-                            text = editedTextValue.text,
-                            style =
-                                DesktopAppUIFont.sidePasteTitleTextStyle.copy(
-                                    color = onBackground,
-                                ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { titleOverflowed = it.hasVisualOverflow },
+        SidePasteTitleHeader(
+            sideTitleHeight = sideTitleHeight,
+            background = background,
+            onBackground = onBackground,
+            title = editedTextValue.text,
+            relativeTimeText =
+                relativeTime?.let {
+                    copywriter.getText(it.unit, it.value?.toString() ?: "")
+                },
+            isEditing = isEditing,
+            onStartEditing = { isEditing = true },
+            onTitleTextLayout = { titleOverflowed = it.hasVisualOverflow },
+            editField = {
+                val customTextSelectionColors =
+                    remember(onBackground) {
+                        TextSelectionColors(
+                            handleColor = onBackground,
+                            backgroundColor = onBackground.copy(alpha = 0.3f),
                         )
                     }
+
+                var hadFocus by remember(pasteData.id) { mutableStateOf(false) }
+
+                val committer =
+                    remember(pasteData.id) {
+                        TitleEditCommitter(scope) { name ->
+                            updatePasteItemHelper
+                                .updateName(currentPasteData, name, currentPasteItem)
+                                .map { }
+                        }
+                    }
+
+                val completeEditing: () -> Unit = {
+                    committer.commit(
+                        text = editedTextValue.text,
+                        onRevert = {
+                            // Revert to the original name if empty
+                            editedTextValue =
+                                TextFieldValue(
+                                    text = pasteboardName,
+                                    selection = TextRange(pasteboardName.length),
+                                )
+                            isEditing = false
+                        },
+                        onSaved = { savedName ->
+                            pasteboardName = savedName
+                            editedTextValue =
+                                TextFieldValue(
+                                    text = savedName,
+                                    selection = TextRange(savedName.length),
+                                )
+                            isEditing = false
+                        },
+                        onFailure = {
+                            notificationManager.sendNotification(
+                                title = { copywriter.getText("save_failed") },
+                                messageType = MessageType.Error,
+                            )
+                        },
+                    )
                 }
 
-                relativeTime?.let {
+                CompositionLocalProvider(LocalTextSelectionColors provides customTextSelectionColors) {
+                    SidePasteTitleEditField(
+                        value = editedTextValue,
+                        onValueChange = { editedTextValue = it },
+                        onBackground = onBackground,
+                        focusRequester = focusRequester,
+                        onFocusChanged = { isFocused ->
+                            if (isFocused) {
+                                hadFocus = true
+                            } else if (hadFocus) {
+                                hadFocus = false
+                                // Losing focus (e.g. clicking elsewhere) commits the edit
+                                completeEditing()
+                            }
+                        },
+                        onDone = completeEditing,
+                    )
+                }
+
+                // Autofocus and select all when entering edit mode
+                LaunchedEffect(Unit) {
+                    focusRequester.requestFocus()
+                    // Set selection to cover the entire text length
+                    editedTextValue =
+                        editedTextValue.copy(
+                            selection = TextRange(0, editedTextValue.text.length),
+                        )
+                }
+            },
+            trailingIcon = {
+                SidePasteTypeIconView(
+                    modifier = Modifier.fillMaxHeight().wrapContentWidth(),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+internal fun SidePasteTitleHeader(
+    sideTitleHeight: Dp,
+    background: Color,
+    onBackground: Color,
+    title: String,
+    relativeTimeText: String?,
+    isEditing: Boolean,
+    onStartEditing: () -> Unit,
+    onTitleTextLayout: (TextLayoutResult) -> Unit,
+    editField: @Composable RowScope.() -> Unit,
+    trailingIcon: @Composable () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(sideTitleHeight)
+                .background(background)
+                .padding(start = small2X),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start,
+            ) {
+                if (isEditing) {
+                    editField()
+                } else {
                     Text(
-                        text = copywriter.getText(it.unit, it.value?.toString() ?: ""),
+                        modifier =
+                            Modifier.clickable {
+                                onStartEditing()
+                            },
+                        text = title,
                         style =
-                            DesktopAppUIFont.sidePasteTimeTextStyle.copy(
+                            DesktopAppUIFont.sidePasteTitleTextStyle.copy(
                                 color = onBackground,
                             ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = onTitleTextLayout,
                     )
                 }
             }
-            SidePasteTypeIconView(
-                modifier = Modifier.fillMaxHeight().wrapContentWidth(),
-            )
+
+            relativeTimeText?.let {
+                Text(
+                    text = it,
+                    style =
+                        DesktopAppUIFont.sidePasteTimeTextStyle.copy(
+                            color = onBackground,
+                        ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        trailingIcon()
     }
+}
+
+@Composable
+internal fun RowScope.SidePasteTitleEditField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    onBackground: Color,
+    focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier =
+            modifier
+                .focusRequester(focusRequester)
+                .onFocusChanged { onFocusChanged(it.isFocused) }
+                .weight(1f),
+        textStyle =
+            DesktopAppUIFont.sidePasteTitleTextStyle.copy(
+                color = onBackground,
+            ),
+        cursorBrush = SolidColor(onBackground),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions =
+            KeyboardActions(
+                onDone = { onDone() },
+            ),
+    )
 }
