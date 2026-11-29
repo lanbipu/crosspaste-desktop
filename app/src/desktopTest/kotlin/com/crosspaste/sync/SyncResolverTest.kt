@@ -1,6 +1,7 @@
 package com.crosspaste.sync
 
 import com.crosspaste.app.AppInfo
+import com.crosspaste.app.EndpointInfoFactory
 import com.crosspaste.app.RatingPromptManager
 import com.crosspaste.db.sync.HostInfo
 import com.crosspaste.db.sync.SyncRuntimeInfo
@@ -13,6 +14,7 @@ import com.crosspaste.exception.StandardErrorCode
 import com.crosspaste.net.NetworkInterfaceInfo
 import com.crosspaste.net.NetworkInterfaceService
 import com.crosspaste.net.PasteBonjourService
+import com.crosspaste.net.Server
 import com.crosspaste.net.SyncInfoFactory
 import com.crosspaste.net.TelnetHelper
 import com.crosspaste.net.TelnetResult
@@ -34,12 +36,14 @@ import com.crosspaste.sync.SyncTestFixtures.createConnectingSyncRuntimeInfo
 import com.crosspaste.sync.SyncTestFixtures.createSyncRuntimeInfo
 import com.crosspaste.sync.SyncTestFixtures.createUnverifiedSyncRuntimeInfo
 import com.crosspaste.utils.CryptographyUtils
+import com.crosspaste.utils.DeviceUtils
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -86,7 +90,7 @@ class SyncResolverTest {
             coEvery { syncRuntimeInfoDao.getSyncRuntimeInfo(syncRuntimeInfo.appInstanceId) } returns syncRuntimeInfo
         }
 
-        fun createResolver(): SyncResolver =
+        fun createResolver(syncInfoFactoryOverride: SyncInfoFactory = syncInfoFactory): SyncResolver =
             SyncResolver(
                 appInfo = appInfo,
                 localPlatform = localPlatform,
@@ -98,7 +102,7 @@ class SyncResolverTest {
                 secureStore = secureStore,
                 syncClientApi = syncClientApi,
                 syncDeviceManager = syncDeviceManager,
-                syncInfoFactory = syncInfoFactory,
+                syncInfoFactory = syncInfoFactoryOverride,
                 syncRuntimeInfoDao = syncRuntimeInfoDao,
                 telnetHelper = telnetHelper,
                 tokenCache = tokenCache,
@@ -668,7 +672,7 @@ class SyncResolverTest {
 
             deps.stubDbRead(syncRuntimeInfo)
             coEvery { deps.wsSessionManager.isConnected(any()) } returns false
-            coEvery { deps.syncInfoFactory.createSyncInfo(any()) } returns mockk<SyncInfo>(relaxed = true)
+            every { deps.syncInfoFactory.createSyncInfoIfReady(any()) } returns mockk<SyncInfo>(relaxed = true)
 
             val advertised = mutableListOf<SyncInfo?>()
             coEvery {
@@ -694,7 +698,7 @@ class SyncResolverTest {
 
             deps.stubDbRead(syncRuntimeInfo)
             coEvery { deps.wsSessionManager.isConnected(any()) } returns false
-            coEvery { deps.syncInfoFactory.createSyncInfo(any()) } returns mockk<SyncInfo>(relaxed = true)
+            every { deps.syncInfoFactory.createSyncInfoIfReady(any()) } returns mockk<SyncInfo>(relaxed = true)
 
             var localInterfaces = listOf(NetworkInterfaceInfo("en0", 24, "192.168.1.2"))
             every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } answers { localInterfaces }
@@ -715,13 +719,84 @@ class SyncResolverTest {
         }
 
     @Test
-    fun verifyConnection_crossSubnetPeer_advertisesNothing() =
+    fun verifyConnection_crossSubnetPeer_advertisesOnceThenFallsBackToGet() =
         runTest {
-            // No local interface shares the peer's subnet → nothing routable to advertise;
-            // the heartbeat falls back to a plain GET and discovery self-healing covers it.
+            // No local interface shares the peer's subnet (e.g. Tailscale / VPN): the first
+            // heartbeat still sends one authenticated POST /sync/heartbeat/syncInfo (with an
+            // empty hostInfoList) so the peer can observe our real TCP source address, then
+            // steady-state heartbeats drop back to plain GET.
             val deps = TestDeps()
             val resolver = deps.createResolver()
             val syncRuntimeInfo = createConnectedSyncRuntimeInfo(hostAddress = "10.0.0.9")
+
+            deps.stubDbRead(syncRuntimeInfo)
+            coEvery { deps.wsSessionManager.isConnected(any()) } returns false
+            every { deps.syncInfoFactory.createSyncInfoIfReady(emptyList()) } returns mockk<SyncInfo>(relaxed = true)
+            every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } returns
+                listOf(NetworkInterfaceInfo("en0", 24, "192.168.1.2"))
+
+            val advertised = mutableListOf<SyncInfo?>()
+            coEvery {
+                deps.syncClientApi.heartbeat(captureNullable(advertised), any(), any())
+            } returns SuccessResult(VersionRelation.EQUAL_TO)
+
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+
+            assertEquals(2, advertised.size)
+            assertNotNull(advertised[0], "first cross-subnet heartbeat should send authenticated SyncInfo once")
+            assertNull(advertised[1], "subsequent steady-state cross-subnet heartbeat should fall back to GET")
+            verify(exactly = 1) { deps.syncInfoFactory.createSyncInfoIfReady(emptyList()) }
+        }
+
+    @Test
+    fun verifyConnection_crossSubnetPeer_serverPortNotReady_sendsGetWithoutBlockingAndAdvertisesOnceReady() =
+        runTest {
+            // If the local inbound server has not bound a port yet (e.g. mobile foreground
+            // resume before server.start() finishes, or after a bind failure), outbound
+            // heartbeats must not suspend on portFlow while holding deviceMutex. They fall
+            // back to plain GET and defer the authenticated SyncInfo advertisement until
+            // a listening port is available.
+            val deps = TestDeps()
+            val portFlow = MutableStateFlow(0)
+            val realSyncInfoFactory = createRealSyncInfoFactory(deps, portFlow)
+            val resolver = deps.createResolver(syncInfoFactoryOverride = realSyncInfoFactory)
+            val syncRuntimeInfo = createConnectedSyncRuntimeInfo(hostAddress = "100.64.0.9")
+
+            deps.stubDbRead(syncRuntimeInfo)
+            coEvery { deps.wsSessionManager.isConnected(any()) } returns false
+            every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } returns
+                listOf(NetworkInterfaceInfo("en0", 24, "192.168.1.2"))
+
+            val advertised = mutableListOf<SyncInfo?>()
+            coEvery {
+                deps.syncClientApi.heartbeat(captureNullable(advertised), any(), any())
+            } returns SuccessResult(VersionRelation.EQUAL_TO)
+
+            // Pass 1: server port is 0 — must complete immediately with plain GET.
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            // Pass 2: server binds a port — next heartbeat advertises our SyncInfo once.
+            portFlow.value = 13129
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            // Pass 3: steady state returns to plain GET.
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+
+            assertEquals(3, advertised.size)
+            assertNull(advertised[0], "unready port must fall back to GET without suspending")
+            val advertisedInfo = assertNotNull(advertised[1], "heartbeat must advertise once port becomes ready")
+            assertEquals(13129, advertisedInfo.endpointInfo.port)
+            assertEquals(emptyList(), advertisedInfo.endpointInfo.hostInfoList)
+            assertNull(advertised[2], "steady-state heartbeat after advertise should return to GET")
+        }
+
+    @Test
+    fun verifyConnection_sameSubnetPeer_serverPortNotReady_sendsGetWithoutBlockingAndAdvertisesOnceReady() =
+        runTest {
+            val deps = TestDeps()
+            val portFlow = MutableStateFlow(0)
+            val realSyncInfoFactory = createRealSyncInfoFactory(deps, portFlow)
+            val resolver = deps.createResolver(syncInfoFactoryOverride = realSyncInfoFactory)
+            val syncRuntimeInfo = createConnectedSyncRuntimeInfo(hostAddress = "192.168.1.108")
 
             deps.stubDbRead(syncRuntimeInfo)
             coEvery { deps.wsSessionManager.isConnected(any()) } returns false
@@ -734,10 +809,274 @@ class SyncResolverTest {
             } returns SuccessResult(VersionRelation.EQUAL_TO)
 
             resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            portFlow.value = 13129
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+
+            assertEquals(3, advertised.size)
+            assertNull(advertised[0], "unready port must fall back to GET without suspending")
+            val advertisedInfo = assertNotNull(advertised[1], "heartbeat must advertise once port becomes ready")
+            assertEquals(13129, advertisedInfo.endpointInfo.port)
+            assertEquals(listOf(HostInfo(24, "192.168.1.2")), advertisedInfo.endpointInfo.hostInfoList)
+            assertNull(advertised[2], "steady-state heartbeat after advertise should return to GET")
+        }
+
+    @Test
+    fun verifyConnection_wsUpgradesBeforePortReady_flushesDeferredAdvertiseOncePortReady() =
+        runTest {
+            // Reproduces mobile foreground resume: GET heartbeat succeeds while local server
+            // port is still 0, triggering outbound WS upgrade to desktop. Once WS is healthy,
+            // subsequent Resolve passes must avoid redundant GETs while port stays 0, flush
+            // one authenticated POST once port becomes ready, and then stay quiet on WS.
+            val deps = TestDeps()
+            every { deps.localPlatform.isDesktop() } returns false
+            val portFlow = MutableStateFlow(0)
+            val resolver = deps.createResolver(syncInfoFactoryOverride = createRealSyncInfoFactory(deps, portFlow))
+            val syncRuntimeInfo =
+                createConnectedSyncRuntimeInfo(
+                    appInstanceId = "desktop-peer",
+                    hostAddress = "100.64.0.9",
+                ).copy(
+                    platform =
+                        Platform(
+                            name = Platform.MACOS,
+                            arch = "arm64",
+                            bitMode = 64,
+                            version = "15.0",
+                        ),
+                )
+
+            deps.stubDbRead(syncRuntimeInfo)
+            every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } returns
+                listOf(NetworkInterfaceInfo("en0", 24, "192.168.1.2"))
+
+            var wsConnected = false
+            every { deps.wsSessionManager.isConnected(syncRuntimeInfo.appInstanceId) } answers { wsConnected }
+            every { deps.wsSessionManager.supportsHeartbeatAck(syncRuntimeInfo.appInstanceId) } returns true
+            coEvery { deps.wsSessionManager.probe(syncRuntimeInfo.appInstanceId) } returns true
+
+            val advertised = mutableListOf<SyncInfo?>()
+            coEvery {
+                deps.syncClientApi.heartbeat(captureNullable(advertised), any(), any())
+            } returns SuccessResult(VersionRelation.EQUAL_TO)
+
+            // Pass 1: port == 0, WS disconnected -> fallback GET + WS upgrade attempt.
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            coVerify(exactly = 1) {
+                deps.wsClientConnector.connectAsync("100.64.0.9", syncRuntimeInfo.port, syncRuntimeInfo.appInstanceId)
+            }
+
+            // WS is now healthy while local port is still 0 -> must not send redundant GET.
+            wsConnected = true
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            assertEquals(1, advertised.size, "healthy WS must not send extra GET while port is still 0")
+
+            // Local server finishes binding -> next Resolve flushes one authenticated POST.
+            portFlow.value = 13129
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            // Steady state after flush -> stays quiet on healthy WS.
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+
+            assertEquals(2, advertised.size)
+            assertNull(advertised[0], "initial pass with port == 0 must send plain GET")
+            val flushed = assertNotNull(advertised[1], "deferred advertisement must flush once port is ready")
+            assertEquals(13129, flushed.endpointInfo.port)
+            assertEquals(emptyList(), flushed.endpointInfo.hostInfoList)
+        }
+
+    @Test
+    fun authenticate_wsUpgradesBeforePortReady_retriesDeferredAdvertiseOnTransientFailure() =
+        runTest {
+            // Reproduces reconnect from DISCONNECTED via authenticate(): fallback GET succeeds
+            // and upgrades WS while port == 0. After port binds, a transient POST failure must
+            // keep the peer CONNECTED over healthy WS and retry on the next Resolve until success.
+            val deps = TestDeps()
+            every { deps.localPlatform.isDesktop() } returns false
+            val portFlow = MutableStateFlow(0)
+            val resolver = deps.createResolver(syncInfoFactoryOverride = createRealSyncInfoFactory(deps, portFlow))
+            val disconnected =
+                createSyncRuntimeInfo(
+                    appInstanceId = "desktop-peer",
+                    connectState = SyncState.DISCONNECTED,
+                    hostInfoList = listOf(HostInfo(32, "100.64.0.9")),
+                ).copy(
+                    platform =
+                        Platform(
+                            name = Platform.MACOS,
+                            arch = "arm64",
+                            bitMode = 64,
+                            version = "15.0",
+                        ),
+                )
+            val connected =
+                disconnected.copy(
+                    connectState = SyncState.CONNECTED,
+                    connectHostAddress = "100.64.0.9",
+                    connectNetworkPrefixLength = 32,
+                )
+
+            deps.stubDbRead(disconnected)
+            coEvery { deps.telnetHelper.switchHost(any(), any(), any(), any()) } returns
+                Pair(HostInfo(32, "100.64.0.9"), TelnetResult(VersionRelation.EQUAL_TO, disconnected.appInstanceId))
+            coEvery { deps.secureStore.existCryptPublicKey(disconnected.appInstanceId) } returns true
+            every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } returns
+                listOf(NetworkInterfaceInfo("en0", 24, "192.168.1.2"))
+
+            var wsConnected = false
+            every { deps.wsSessionManager.isConnected(disconnected.appInstanceId) } answers { wsConnected }
+            every { deps.wsSessionManager.supportsHeartbeatAck(disconnected.appInstanceId) } returns true
+            coEvery { deps.wsSessionManager.probe(disconnected.appInstanceId) } returns true
+
+            val advertised = mutableListOf<SyncInfo?>()
+            coEvery {
+                deps.syncClientApi.heartbeat(captureNullable(advertised), any(), any())
+            } returnsMany
+                listOf(
+                    SuccessResult(VersionRelation.EQUAL_TO),
+                    ConnectionRefused,
+                    SuccessResult(VersionRelation.EQUAL_TO),
+                )
+
+            // Pass 1: DISCONNECTED -> authenticate() with port == 0 sends GET and upgrades WS.
+            resolver.emitEvent(SyncEvent.Resolve(disconnected, createTestCallback()))
+            wsConnected = true
+            deps.stubDbRead(connected)
+            portFlow.value = 13129
+
+            // Pass 2: flush POST transiently fails -> healthy WS stays intact, pending flag kept.
+            resolver.emitEvent(SyncEvent.Resolve(connected, createTestCallback()))
+            // Pass 3: ForceResolve retries POST and succeeds.
+            resolver.emitEvent(SyncEvent.ForceResolve(connected, createTestCallback()))
+            // Pass 4: steady state stays quiet.
+            resolver.emitEvent(SyncEvent.Resolve(connected, createTestCallback()))
+
+            assertEquals(3, advertised.size)
+            assertNull(advertised[0], "initial authenticate() pass with port == 0 must send GET")
+            assertEquals(13129, assertNotNull(advertised[1]).endpointInfo.port)
+            assertEquals(13129, assertNotNull(advertised[2]).endpointInfo.port)
+        }
+
+    @Test
+    fun verifyConnection_noLocalInterface_advertisesNothing() =
+        runTest {
+            val deps = TestDeps()
+            val resolver = deps.createResolver()
+            val syncRuntimeInfo = createConnectedSyncRuntimeInfo(hostAddress = "10.0.0.9")
+
+            deps.stubDbRead(syncRuntimeInfo)
+            coEvery { deps.wsSessionManager.isConnected(any()) } returns false
+            every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } returns emptyList()
+
+            val advertised = mutableListOf<SyncInfo?>()
+            coEvery {
+                deps.syncClientApi.heartbeat(captureNullable(advertised), any(), any())
+            } returns SuccessResult(VersionRelation.EQUAL_TO)
+
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
 
             assertEquals(1, advertised.size)
-            assertNull(advertised[0], "cross-subnet peer must not be advertised to")
-            coVerify(exactly = 0) { deps.syncInfoFactory.createSyncInfo(any()) }
+            assertNull(advertised[0], "offline / discovery-off must not advertise SyncInfo")
+            verify(exactly = 0) { deps.syncInfoFactory.createSyncInfoIfReady(any()) }
+        }
+
+    @Test
+    fun verifyConnection_crossSubnetLocalVpnAddressChanges_reAdvertisesOnce() =
+        runTest {
+            // /32 tunnel interfaces never subnet-match the peer, so advertiseHostInfo stays
+            // empty before and after a VPN IP change. The dedup key must still notice the
+            // local interface change and send one authenticated SyncInfo heartbeat.
+            val deps = TestDeps()
+            val resolver = deps.createResolver()
+            val syncRuntimeInfo = createConnectedSyncRuntimeInfo(hostAddress = "100.64.0.9")
+
+            deps.stubDbRead(syncRuntimeInfo)
+            coEvery { deps.wsSessionManager.isConnected(any()) } returns false
+            every { deps.syncInfoFactory.createSyncInfoIfReady(emptyList()) } returns mockk<SyncInfo>(relaxed = true)
+
+            var localInterfaces = listOf(NetworkInterfaceInfo("utun4", 32, "100.64.0.1"))
+            every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } answers { localInterfaces }
+
+            val advertised = mutableListOf<SyncInfo?>()
+            coEvery {
+                deps.syncClientApi.heartbeat(captureNullable(advertised), any(), any())
+            } returns SuccessResult(VersionRelation.EQUAL_TO)
+
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            localInterfaces = listOf(NetworkInterfaceInfo("utun4", 32, "100.64.0.3"))
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+
+            assertEquals(3, advertised.size)
+            assertNotNull(advertised[0], "initial cross-subnet heartbeat should advertise")
+            assertNotNull(advertised[1], "changed /32 VPN address should re-advertise even when matched list is empty")
+            assertNull(advertised[2], "steady-state heartbeat after re-advertise should return to GET")
+        }
+
+    @Test
+    fun forceResolve_crossSubnetPeer_reAdvertisesEvenWhenInterfacesUnchanged() =
+        runTest {
+            // When a WebSocket session closes or the user refreshes, ForceResolve must clear
+            // the advertisement cache so a cross-subnet peer can re-observe our source IP even
+            // if the selected LAN interface list did not change (e.g. an unselected VPN NIC rotated IP).
+            val deps = TestDeps()
+            val resolver = deps.createResolver()
+            val syncRuntimeInfo = createConnectedSyncRuntimeInfo(hostAddress = "100.64.0.9")
+
+            deps.stubDbRead(syncRuntimeInfo)
+            coEvery { deps.wsSessionManager.isConnected(any()) } returns false
+            every { deps.syncInfoFactory.createSyncInfoIfReady(emptyList()) } returns mockk<SyncInfo>(relaxed = true)
+            every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } returns
+                listOf(NetworkInterfaceInfo("en0", 24, "192.168.1.2"))
+
+            val advertised = mutableListOf<SyncInfo?>()
+            coEvery {
+                deps.syncClientApi.heartbeat(captureNullable(advertised), any(), any())
+            } returns SuccessResult(VersionRelation.EQUAL_TO)
+
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            resolver.emitEvent(SyncEvent.ForceResolve(syncRuntimeInfo, createTestCallback()))
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+
+            assertEquals(3, advertised.size)
+            assertNotNull(advertised[0], "initial cross-subnet heartbeat should advertise")
+            assertNotNull(advertised[1], "ForceResolve should re-advertise so peer observes current source IP")
+            assertNull(advertised[2], "subsequent steady-state Resolve should return to GET")
+        }
+
+    @Test
+    fun verifyConnection_crossSubnetUnselectedVpnAddressChanges_reAdvertisesOnRegularPoll() =
+        runTest {
+            // Only the LAN interface is selected for discovery, while traffic to the peer
+            // uses an unselected VPN interface over HTTP-only polling. When the unselected
+            // VPN address changes, the next regular poll must re-advertise once and then
+            // return to plain GET.
+            val deps = TestDeps()
+            val resolver = deps.createResolver()
+            val syncRuntimeInfo = createConnectedSyncRuntimeInfo(hostAddress = "100.64.0.9")
+
+            deps.stubDbRead(syncRuntimeInfo)
+            coEvery { deps.wsSessionManager.isConnected(any()) } returns false
+            every { deps.syncInfoFactory.createSyncInfoIfReady(emptyList()) } returns mockk<SyncInfo>(relaxed = true)
+
+            val lanInterface = NetworkInterfaceInfo("en0", 24, "192.168.1.2")
+            var allInterfaces = listOf(lanInterface, NetworkInterfaceInfo("utun4", 32, "100.64.0.1"))
+            every { deps.networkInterfaceService.getCurrentUseNetworkInterfaces() } returns listOf(lanInterface)
+            every { deps.networkInterfaceService.getAllNetworkInterfaceInfo() } answers { allInterfaces }
+
+            val advertised = mutableListOf<SyncInfo?>()
+            coEvery {
+                deps.syncClientApi.heartbeat(captureNullable(advertised), any(), any())
+            } returns SuccessResult(VersionRelation.EQUAL_TO)
+
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            allInterfaces = listOf(lanInterface, NetworkInterfaceInfo("utun4", 32, "100.64.0.3"))
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+            resolver.emitEvent(SyncEvent.Resolve(syncRuntimeInfo, createTestCallback()))
+
+            assertEquals(3, advertised.size)
+            assertNotNull(advertised[0], "initial cross-subnet heartbeat should advertise")
+            assertNotNull(advertised[1], "changed unselected VPN address should re-advertise on regular poll")
+            assertNull(advertised[2], "steady-state poll after re-advertise should return to GET")
         }
 
     @Test
@@ -751,7 +1090,7 @@ class SyncResolverTest {
 
             deps.stubDbRead(syncRuntimeInfo)
             coEvery { deps.wsSessionManager.isConnected(any()) } returns false
-            coEvery { deps.syncInfoFactory.createSyncInfo(any()) } returns mockk<SyncInfo>(relaxed = true)
+            every { deps.syncInfoFactory.createSyncInfoIfReady(any()) } returns mockk<SyncInfo>(relaxed = true)
             // Reconnect probes (after the failure) find nothing, so the pass settles without
             // changing the device we re-read from the DB on the next pass.
             coEvery { deps.telnetHelper.telnet(any(), any(), any()) } returns null
@@ -789,7 +1128,7 @@ class SyncResolverTest {
 
             deps.stubDbRead(syncRuntimeInfo)
             coEvery { deps.wsSessionManager.isConnected(any()) } returns false
-            coEvery { deps.syncInfoFactory.createSyncInfo(any()) } returns mockk<SyncInfo>(relaxed = true)
+            every { deps.syncInfoFactory.createSyncInfoIfReady(any()) } returns mockk<SyncInfo>(relaxed = true)
 
             val advertised = mutableListOf<SyncInfo?>()
             coEvery {
@@ -804,6 +1143,26 @@ class SyncResolverTest {
             assertNotNull(advertised[0], "first heartbeat advertises")
             assertNotNull(advertised[1], "exit cleared the marker → reconnect re-advertises")
         }
+
+    private fun createRealSyncInfoFactory(
+        deps: TestDeps,
+        portFlow: MutableStateFlow<Int>,
+    ): SyncInfoFactory {
+        val deviceUtils =
+            mockk<DeviceUtils> {
+                every { getDeviceName() } returns "Local Test Device"
+                every { getDeviceId() } returns "local-device-id"
+            }
+        val server =
+            mockk<Server>(relaxed = true) {
+                every { this@mockk.portFlow } returns portFlow
+                every { port() } answers { portFlow.value }
+            }
+        return SyncInfoFactory(
+            appInfo = deps.appInfo,
+            endpointInfoFactory = EndpointInfoFactory(deviceUtils, lazy { server }, deps.localPlatform),
+        )
+    }
 
     @Test
     fun trustHandshake_recordsAdvertiseMarker_soNextHeartbeatStaysQuiet() =
