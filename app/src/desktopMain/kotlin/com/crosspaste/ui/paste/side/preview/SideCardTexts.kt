@@ -21,6 +21,24 @@ fun sideImageFooterText(
     return listOfNotNull(folderLabel, sizeText).joinToString(" · ")
 }
 
+/** Width-to-height ratio from which an image card picture counts as a wide strip. */
+const val SIDE_WIDE_STRIP_RATIO = 4f
+
+/**
+ * Whether an image card picture is a wide strip (a screenshot of a toolbar, a table row, ...).
+ * Strips span the whole card width, as in Paste; other pictures sit centered with side margins
+ * so a big image does not fill the card edge to edge. Unknown sizes count as not a strip.
+ */
+fun isSideWideStrip(
+    width: Int?,
+    height: Int?,
+): Boolean =
+    width != null &&
+        height != null &&
+        width > 0 &&
+        height > 0 &&
+        width.toFloat() / height >= SIDE_WIDE_STRIP_RATIO
+
 private val URL_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://")
 
 /**

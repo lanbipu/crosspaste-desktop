@@ -2,6 +2,8 @@ package com.crosspaste.ui.paste.side.preview
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class SideCardTextsTest {
 
@@ -47,5 +49,20 @@ class SideCardTextsTest {
     @Test
     fun `display url leaves scheme-less text alone`() {
         assertEquals("example.com", sideDisplayUrl("  www.example.com  "))
+    }
+
+    @Test
+    fun `wide strips are pictures at least four times wider than tall`() {
+        assertTrue(isSideWideStrip(5114, 632))
+        assertTrue(isSideWideStrip(400, 100))
+        assertFalse(isSideWideStrip(399, 100))
+        assertFalse(isSideWideStrip(864, 384))
+        assertFalse(isSideWideStrip(1179, 2556))
+    }
+
+    @Test
+    fun `unknown picture sizes are not wide strips`() {
+        assertFalse(isSideWideStrip(null, null))
+        assertFalse(isSideWideStrip(400, 0))
     }
 }

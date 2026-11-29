@@ -35,6 +35,7 @@ import com.crosspaste.ui.paste.PasteDataScope
 import com.crosspaste.ui.theme.AppUISize.small2X
 import com.crosspaste.ui.theme.AppUISize.tiny
 import com.crosspaste.ui.theme.AppUISize.xxxLarge
+import com.crosspaste.ui.theme.AppUISize.zero
 import com.crosspaste.utils.getFileUtils
 import com.crosspaste.utils.ioDispatcher
 import kotlinx.coroutines.withContext
@@ -83,20 +84,23 @@ fun PasteDataScope.ImageSidePreviewView() {
             PasteFileCoordinate(pasteData.getPasteCoordinate(), imagePath)
         }
 
+    val intSize by produceState<IntSize?>(initialValue = null, key1 = imagePath) {
+        value = withContext(ioDispatcher) { imageHandler.readSize(imagePath) }
+    }
+
+    // Wide strips span the card width; other pictures sit centered with side margins
+    val horizontalInset = if (isSideWideStrip(intSize?.width, intSize?.height)) zero else xxxLarge
+
     val density = LocalDensity.current
     val targetUiSize = LocalDesktopAppSizeValueState.current.sidePasteContentSize
     val targetSizePx =
         with(density) {
-            // The image box below spans the card width and is inset only vertically
+            // Matches the padding of the image box below
             Size(
-                targetUiSize.width.toPx().coerceAtLeast(1f),
+                (targetUiSize.width - horizontalInset * 2).toPx().coerceAtLeast(1f),
                 (targetUiSize.height - small2X - xxxLarge).toPx().coerceAtLeast(1f),
             )
         }
-
-    val intSize by produceState<IntSize?>(initialValue = null, key1 = imagePath) {
-        value = withContext(ioDispatcher) { imageHandler.readSize(imagePath) }
-    }
 
     val fileSize by produceState(initialValue = 0L, key1 = imagePath) {
         value = withContext(ioDispatcher) { fileUtils.getFileSize(imagePath) }
@@ -120,13 +124,13 @@ fun PasteDataScope.ImageSidePreviewView() {
         },
     ) {
         // Paste-style image card: the whole content area is a transparency checkerboard and
-        // the picture spans the card width on it, clear of the one-line gray footer
+        // the whole picture sits on it, clear of the one-line gray footer
         SideCheckerboard(modifier = Modifier.fillMaxSize())
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(top = small2X, bottom = xxxLarge),
+                    .padding(start = horizontalInset, top = small2X, end = horizontalInset, bottom = xxxLarge),
             contentAlignment = Alignment.Center,
         ) {
             if (imagePath.isAnimatedImage()) {
