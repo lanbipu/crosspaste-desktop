@@ -1,0 +1,75 @@
+# AGENTS.md
+
+Workspace instructions for Antigravity and other coding agents working on this personal fork (`my-custom`).
+
+## Base Repository Rules
+
+@[CLAUDE.md](./CLAUDE.md)
+
+## Session Start Checklist
+
+1. Confirm the active branch is `my-custom` (or a feature branch cut from `my-custom`). Never commit custom work to `main`.
+2. Check `git status -sb` for in-progress changes before editing.
+3. For context on recent custom work, inspect `git log --oneline main..HEAD --no-merges`.
+
+## Existing `my-custom` Customizations Map
+
+Customizations live on `my-custom` across three main areas (keep new features consistent with these patterns):
+
+### 1. Paste-Style Search Window UI (`app/src/desktopMain/.../ui/`)
+- **Card styling & typography**:
+  - `ui/paste/side/preview/SideCardBackground.kt` — dark card surface colors (`#141414`) separated from window background.
+  - `ui/paste/side/preview/SideCardTexts.kt` — card metadata/footer text helpers (with `SideCardTextsTest.kt`).
+  - `ui/theme/DesktopAppUIFont.kt` — unified smaller card font scale (plain text, HTML, RTF).
+  - `ui/paste/side/preview/ImageSidePreviewView.kt`, `BottomGradient.kt`, `UrlSidePreviewView.kt`, `FilesSidePreviewView.kt` — transparency checkerboard + `W × H` footer, inset non-strip images (strips ≥ 4:1 span full width), soft vertical gradient + site icon for links, gray file paths.
+- **Top bar & interactions**:
+  - `ui/search/side/SearchBarStyle.kt` — shared flat `28dp` control metrics across search input, tag chips, and action buttons.
+  - `ui/search/side/SideSearchInputView.kt`, `SearchTagsView.kt`, `EditableTagChip.kt`, `SearchWindowKeys.kt` — search bar collapses to a magnifier icon until activated; tag dots only; single-click instant tag filtering; `"paste to <app>"` hint and its i18n key removed.
+  - `app/DesktopAppSize.kt` — `328dp` default search window height and `24dp` card gaps.
+
+### 2. macOS Native Window Motion, Responsiveness & Input Handling
+- **Native slide animation**:
+  - `ui/MacSearchWindowMotion.kt`, `app/MacAppWindowManager.kt`, `app/DesktopAppWindowManager.kt`, `ui/SearchWindow.kt`, `ui/DesktopLocalComposition.kt`, `swift/MacosApi.swift` — AppKit `NSAnimationContext` slide-in/out instead of frame-by-frame Compose window moves; close starts immediately at key-down and also animates on focus loss; `LocalSearchWindowInfoState` is a dynamic composition local.
+- **Cold-start & post-idle pre-warming / App Nap opt-out**:
+  - `ui/MacSearchWindowPrewarmer.kt` (with `MacSearchWindowPrewarmerTest.kt`), `app/MacAppWindowManager.kt`, `ui/SearchWindow.kt`, `ui/search/side/SideSearchInputView.kt`, `platform/macos/MacAppUtils.kt`, `swift/MacosApi.swift` — opts out of macOS App Nap (`.userInitiatedAllowingIdleSystemSleep`), monitors system/display sleep & wake, silently pre-warms the hidden `SearchWindow` off-screen (`NSWindow`, Skiko Metal, shaders, `MacAcrylicEffect`, top cards) at startup and after wake/idle/stale content, pre-caches top-card icon colors on `ioDispatcher`, resets search filters/scroll on hide instead of open, and flushes `window.renderImmediately()` before sliding in.
+- **Global shortcut withholding & drag cancel**:
+  - `listener/NativeEventWithholder.kt`, `listener/DesktopGlobalListener.kt`, `listener/DesktopShortcutKeysListener.kt`, `listener/DesktopShortKeysAction.kt` — consumes triggered CrossPaste keystrokes (+ key release) on macOS so they do not leak into the focused app, while letting simulated `Cmd+V` pass through.
+  - `ui/base/DragOutTracker.kt`, `platform/macos/MacAppUtils.kt` — tracks drag-out sessions so `Esc` cancels the AppKit drag instead of hiding the search window.
+
+### 3. Local macOS Packaging, Signing & Secret Storage
+- `scripts/install-local-macos.sh` — builds `PRODUCTION` app with pinned JBR 25, OpenSSL `libcrypto` (pairing v3), proxy auto-detection + retries, macOS < 26 SDK fallback for `MacosApi.swift`, fixed local code-signing, and installs into `/Applications/CrossPaste.app`.
+- `scripts/create-local-codesign-identity.sh` — one-time creation of the `"CrossPaste Local"` self-signed identity so macOS Accessibility permissions survive reinstalls.
+- `secure/MacosSecretKeyStore.kt`, `secure/MacosSecureStoreFactory.kt` — opt-in `-Dcrosspaste.localSecretStore=file` flag (injected only by `install-local-macos.sh`, never official builds) storing the AES key in `encrypt/secure.key` (`0600`) to avoid per-rebuild Keychain prompts.
+
+## Designing New Features on `my-custom`
+
+- **Isolate custom code**: prefer new standalone files + Koin bindings (`DesktopUiModule.kt` / `DesktopModule.kt`) over large inline edits in upstream files.
+- **High-conflict upstream hotspots** (already modified on `my-custom`; keep diffs minimal and intentional):
+  - `app/src/desktopMain/kotlin/com/crosspaste/ui/search/side/*`
+  - `app/src/desktopMain/kotlin/com/crosspaste/ui/paste/side/*`
+  - `app/src/desktopMain/kotlin/com/crosspaste/ui/SearchWindow.kt`
+  - `app/src/desktopMain/kotlin/com/crosspaste/app/DesktopAppWindowManager.kt` & `MacAppWindowManager.kt`
+  - `app/src/desktopMain/kotlin/com/crosspaste/listener/Desktop*`
+  - `app/src/desktopMain/swift/MacosApi.swift`
+  - `app/src/desktopMain/resources/i18n/*.properties`
+- **Mobile & protocol safety**: keep `app/src/commonMain` free of desktop-only APIs and preserve wire/DB/i18n backward compatibility for closed-source mobile clients.
+- **Test coverage**: add fast-tier unit tests under `app/src/desktopTest/` for every new custom behavior (follow the test-tier and test-quality rules in `CLAUDE.md`).
+
+## Local macOS Dev & Verification Workflow
+
+- **JDK**: always run Gradle with the extracted JBR under `app/jbr/extracted/*/Contents/Home`:
+  ```bash
+  export JAVA_HOME="$(echo "$PWD"/app/jbr/extracted/*/Contents/Home)"
+  ```
+- **Swift dylib on SDK < macOS 26**: `MacosApi.swift` references macOS 26 Liquid Glass APIs (`NSGlassEffectView`), so `compileSwift` fails on older local Xcode/CLT SDKs (e.g. SDK 15.5):
+  - If `MacosApi.swift` was **not** modified, reuse the existing `app/build/generated/swift/darwin-aarch64/libMacosApi.dylib` by passing `-x compileSwift`.
+  - If `MacosApi.swift` **was** modified, recompile it with the Liquid Glass fallback shown in `scripts/install-local-macos.sh` (`sed 's/#if arch(arm64)/#if compiler(>=6.2)/'`) before running tests, or build via the install script.
+- **Standard validation loop**:
+  1. `./gradlew ktlintFormat` (always run before compiling/testing; skip reviewing formatting-only diffs).
+  2. Targeted fast tests: `./gradlew app:desktopTest --tests "com.crosspaste...." -x compileSwift`.
+  3. Full fast suite before wrap-up: `./gradlew app:desktopTest -x compileSwift`.
+  4. **Local install**: only run `scripts/install-local-macos.sh` (which quits and replaces `/Applications/CrossPaste.app`) when the user asks to install or verify the packaged build.
+
+## Maintaining This File
+
+When a new feature or update adds custom modules, flags, scripts, or changes the customization architecture on `my-custom`, briefly update the **Existing `my-custom` Customizations Map** above so future sessions start with an accurate map. Keep `AGENTS.md` concise (combined size with `CLAUDE.md` must stay well under the 24 KB rule-file limit).
