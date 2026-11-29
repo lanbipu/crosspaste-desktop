@@ -7,11 +7,18 @@ import com.crosspaste.notification.NotificationManager
 import com.crosspaste.path.UserDataPathProvider
 import com.crosspaste.platform.macos.MacAppUtils
 import com.crosspaste.platform.macos.MacPasteUtils
+import com.crosspaste.platform.macos.api.SystemPowerCallback
 import com.crosspaste.ui.MacSearchWindowMotion
 import com.crosspaste.utils.getSystemProperty
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -179,12 +186,38 @@ class MacAppWindowManager(
         }
     }
 
+    private val _isSystemAwake = MutableStateFlow(true)
+    val isSystemAwake: StateFlow<Boolean> = _isSystemAwake.asStateFlow()
+
+    private val _systemWakeEvents =
+        MutableSharedFlow<Unit>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+    val systemWakeEvents: SharedFlow<Unit> = _systemWakeEvents.asSharedFlow()
+
+    // Strong reference required: JNA does not retain callbacks passed to native observers.
+    private val systemPowerCallback =
+        SystemPowerCallback { awakeFlag ->
+            val awake = awakeFlag != 0
+            _isSystemAwake.value = awake
+            if (awake) {
+                _systemWakeEvents.tryEmit(Unit)
+            }
+        }
+
     override fun startWindowService() {
-        // do nothing
+        runCatching { MacAppUtils.beginKeepResponsiveActivity() }
+            .onFailure { e -> logger.warn(e) { "Failed to opt out of macOS App Nap" } }
+        runCatching { MacAppUtils.startSystemPowerMonitor(systemPowerCallback) }
+            .onFailure { e -> logger.warn(e) { "Failed to start macOS system power monitor" } }
     }
 
     override fun stopWindowService() {
-        // do nothing
+        runCatching { MacAppUtils.stopSystemPowerMonitor() }
+            .onFailure { e -> logger.warn(e) { "Failed to stop macOS system power monitor" } }
+        runCatching { MacAppUtils.endKeepResponsiveActivity() }
+            .onFailure { e -> logger.warn(e) { "Failed to end macOS responsive activity" } }
     }
 
     override fun saveCurrentActiveAppInfo() {

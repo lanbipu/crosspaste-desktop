@@ -166,7 +166,13 @@ fun SideSearchInputView() {
 
     LaunchedEffect(searchWindowInfo.show) {
         if (searchWindowInfo.show) {
-            pasteSearchViewModel.resetSearch()
+            if (pasteSearchViewModel.inputSearch.value.isNotEmpty() ||
+                pasteSearchViewModel.searchBaseParams.value.pasteTypeList
+                    .isNotEmpty() ||
+                pasteSearchViewModel.searchBaseParams.value.tag != null
+            ) {
+                pasteSearchViewModel.resetSearch()
+            }
             searchOpened = false
         }
     }

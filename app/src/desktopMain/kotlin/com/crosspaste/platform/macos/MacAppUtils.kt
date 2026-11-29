@@ -70,6 +70,33 @@ object MacAppUtils {
         INSTANCE.clearWindowAlpha(windowPtr)
     }
 
+    fun prepareWindowForPrewarm(
+        windowPtr: Pointer?,
+        x: Double,
+        width: Double,
+        height: Double,
+    ): Boolean = INSTANCE.prepareWindowForPrewarm(windowPtr, x, width, height) != 0
+
+    fun finishWindowPrewarm(windowPtr: Pointer?) {
+        INSTANCE.finishWindowPrewarm(windowPtr)
+    }
+
+    fun beginKeepResponsiveActivity() {
+        INSTANCE.beginKeepResponsiveActivity()
+    }
+
+    fun endKeepResponsiveActivity() {
+        INSTANCE.endKeepResponsiveActivity()
+    }
+
+    fun startSystemPowerMonitor(callback: com.crosspaste.platform.macos.api.SystemPowerCallback) {
+        INSTANCE.startSystemPowerMonitor(callback)
+    }
+
+    fun stopSystemPowerMonitor() {
+        INSTANCE.stopSystemPowerMonitor()
+    }
+
     fun applyAcrylicBackground(
         windowPtr: Pointer?,
         isDark: Boolean,

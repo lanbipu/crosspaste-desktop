@@ -29,6 +29,7 @@ import androidx.compose.ui.window.WindowState
 import com.crosspaste.app.DesktopAppWindowManager
 import com.crosspaste.app.WinAppWindowManager
 import com.crosspaste.app.WindowTrigger
+import com.crosspaste.image.DesktopIconColorExtractor
 import com.crosspaste.platform.Platform
 import com.crosspaste.platform.macos.MacAppUtils
 import com.crosspaste.platform.windows.WindowsFocusUtils
@@ -36,6 +37,7 @@ import com.crosspaste.platform.windows.WindowsVersionHelper
 import com.crosspaste.platform.windows.api.Dwmapi
 import com.crosspaste.ui.DesktopContext.SearchWindowContext
 import com.crosspaste.ui.DesktopDisplayScale.toWindowUnits
+import com.crosspaste.ui.model.PasteSearchViewModel
 import com.crosspaste.ui.model.PasteSelectionViewModel
 import com.crosspaste.ui.search.side.SideSearchWindowContent
 import com.crosspaste.ui.theme.ThemeDetector
@@ -72,6 +74,8 @@ import kotlin.time.Duration.Companion.milliseconds
 @OptIn(ExperimentalComposeUiApi::class)
 fun SearchWindow(windowIcon: Painter?) {
     val appWindowManager = koinInject<DesktopAppWindowManager>()
+    val desktopIconColorExtractor = koinInject<DesktopIconColorExtractor>()
+    val pasteSearchViewModel = koinInject<PasteSearchViewModel>()
     val pasteSelectionViewModel = koinInject<PasteSelectionViewModel>()
     val platform = koinInject<Platform>()
     val themeDetector = koinInject<ThemeDetector>()
@@ -206,11 +210,38 @@ fun SearchWindow(windowIcon: Painter?) {
         }
     }
 
+    // Reset search filters and scroll position on hide (outside the paused window content)
+    // so the default top-50 list is already loaded before the next shortcut press.
+    var hadShownSearchWindow by remember { mutableStateOf(false) }
+    LaunchedEffect(searchWindowInfo.show) {
+        if (searchWindowInfo.show) {
+            hadShownSearchWindow = true
+        } else if (hadShownSearchWindow) {
+            pasteSearchViewModel.resetSearch()
+            pasteSelectionViewModel.resetToTop()
+        }
+    }
+
+    if (isMac) {
+        MacSearchWindowWarmthEffect(
+            macSearchWindow = macSearchWindow,
+            appWindowManager = appWindowManager,
+            pasteSearchViewModel = pasteSearchViewModel,
+            iconColorExtractor = desktopIconColorExtractor,
+        )
+    }
+
     LaunchedEffect(searchWindowInfo.show) {
         if (!isMac) return@LaunchedEffect
         val window = macSearchWindow.get() ?: return@LaunchedEffect
         if (searchWindowInfo.show) {
+            if (searchWindowInfo.trigger != WindowTrigger.PREVIEW) {
+                pasteSelectionViewModel.resetToTop()
+            }
             awaitWindowShowing(window)
+            // Flush any updated Compose cards to Metal while still transparent so the
+            // AppKit slide never stalls mid-animation on a fresh frame.
+            runCatching { window.renderImmediately() }
             MacSearchWindowMotion.reveal(window, appWindowManager.getCurrentSearchWindowInfo().state)
         } else {
             MacSearchWindowMotion.clear(window)
@@ -633,8 +664,9 @@ fun MacAcrylicEffect(
     levelOffset: Int = 0,
 ) {
     LaunchedEffect(window, isDark, levelOffset) {
-        snapshotFlow { window.isDisplayable }
-            .first { it }
+        // Wait for the window to actually be showing (windowNumber > 0 on macOS) rather
+        // than polling non-snapshot isDisplayable, so both prewarm and theme changes apply cleanly.
+        awaitWindowShowing(window)
 
         if (isDark != null) {
             window.background = java.awt.Color(0, 0, 0, 0)

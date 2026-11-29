@@ -430,6 +430,8 @@ public func slideWindow(
         let away = resting.offsetBy(dx: 0, dy: -offset)
         let revealing = reveal != 0
         if revealing {
+            window.ignoresMouseEvents = false
+            window.canHide = true
             window.setFrame(away, display: false)
             // Without a slide, fade in place instead
             window.alphaValue = offset == 0 ? 0 : 1
@@ -437,7 +439,7 @@ public func slideWindow(
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Double(durationMillis) / 1000
             context.timingFunction = CAMediaTimingFunction(name: revealing ? .easeOut : .easeIn)
-            window.animator().setFrame(revealing ? resting : away, display: true)
+            window.animator().setFrame(revealing ? resting : away, display: false)
             window.animator().alphaValue = revealing ? 1 : 0
         }
     }
@@ -458,6 +460,52 @@ public func clearWindowAlpha(_ rawPtr: UnsafeRawPointer?) {
             context.duration = 0
             window.animator().alphaValue = 0
         }
+    }
+}
+
+// Prepares an NSWindow for a silent off-screen pre-warm before it is ordered in:
+// invisible, click-through, immune to NSApp.hide(nil), and placed clear of every screen.
+// Runs synchronously on the main thread so callers off the EDT can rely on these flags
+// being in place before AWT calls setVisible(true). Never call from the AWT EDT.
+@_cdecl("prepareWindowForPrewarm")
+public func prepareWindowForPrewarm(
+    _ rawPtr: UnsafeRawPointer?,
+    _ x: Double,
+    _ width: Double,
+    _ height: Double
+) -> Int32 {
+    guard let rawPtr = rawPtr else { return 0 }
+    let window = Unmanaged<NSWindow>.fromOpaque(rawPtr).takeUnretainedValue()
+    var prepared: Int32 = 0
+    let work = {
+        let minScreenY = NSScreen.screens.map { $0.frame.minY }.min() ?? 0
+        let offscreen = NSRect(x: x, y: minScreenY - height - 100, width: width, height: height)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            window.animator().alphaValue = 0
+        }
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.canHide = false
+        window.setFrame(offscreen, display: false)
+        prepared = 1
+    }
+    if Thread.isMainThread {
+        work()
+    } else {
+        DispatchQueue.main.sync(execute: work)
+    }
+    return prepared
+}
+
+// Restores interactive mouse and hide behavior after a silent pre-warm completes.
+@_cdecl("finishWindowPrewarm")
+public func finishWindowPrewarm(_ rawPtr: UnsafeRawPointer?) {
+    guard let rawPtr = rawPtr else { return }
+    let window = Unmanaged<NSWindow>.fromOpaque(rawPtr).takeUnretainedValue()
+    DispatchQueue.main.async {
+        window.ignoresMouseEvents = false
+        window.canHide = true
     }
 }
 
@@ -947,6 +995,79 @@ public func stopNetworkStateMonitor() {
         networkPathMonitor?.cancel()
         networkPathMonitor = nil
         networkStateCallback = nil
+    }
+}
+
+// MARK: - App Nap opt-out & system/display wake monitor
+
+private var appNapActivityToken: NSObjectProtocol?
+
+// Opts CrossPaste out of macOS App Nap while still allowing normal system and display sleep.
+// Without this, an LSUIElement app with no visible windows is throttled after idle periods,
+// making the next global-shortcut open sluggish.
+@_cdecl("beginKeepResponsiveActivity")
+public func beginKeepResponsiveActivity() {
+    DispatchQueue.main.async {
+        guard appNapActivityToken == nil else { return }
+        appNapActivityToken = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep,
+            reason: "Keep global shortcut and search window responsive"
+        )
+    }
+}
+
+@_cdecl("endKeepResponsiveActivity")
+public func endKeepResponsiveActivity() {
+    DispatchQueue.main.async {
+        if let token = appNapActivityToken {
+            ProcessInfo.processInfo.endActivity(token)
+            appNapActivityToken = nil
+        }
+    }
+}
+
+// Tracks sleep/wake notifications so background pre-warming never fires while asleep
+// and can refresh purged Metal/WindowServer state once the Mac or display wakes.
+private var systemPowerObservers: [NSObjectProtocol] = []
+private var systemPowerCallback: (@convention(c) (Int32) -> Void)?
+
+// Event codes delivered to systemPowerCallback: 1 = awake, 0 = asleep.
+@_cdecl("startSystemPowerMonitor")
+public func startSystemPowerMonitor(callback: @escaping @convention(c) (Int32) -> Void) {
+    DispatchQueue.main.async {
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in systemPowerObservers {
+            center.removeObserver(observer)
+        }
+        systemPowerObservers.removeAll()
+        systemPowerCallback = callback
+
+        let events: [(NSNotification.Name, Int32)] = [
+            (NSWorkspace.didWakeNotification, 1),
+            (NSWorkspace.screensDidWakeNotification, 1),
+            (NSWorkspace.sessionDidBecomeActiveNotification, 1),
+            (NSWorkspace.willSleepNotification, 0),
+            (NSWorkspace.screensDidSleepNotification, 0),
+            (NSWorkspace.sessionDidResignActiveNotification, 0),
+        ]
+        for (name, awakeFlag) in events {
+            let token = center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                systemPowerCallback?(awakeFlag)
+            }
+            systemPowerObservers.append(token)
+        }
+    }
+}
+
+@_cdecl("stopSystemPowerMonitor")
+public func stopSystemPowerMonitor() {
+    DispatchQueue.main.async {
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in systemPowerObservers {
+            center.removeObserver(observer)
+        }
+        systemPowerObservers.removeAll()
+        systemPowerCallback = nil
     }
 }
 

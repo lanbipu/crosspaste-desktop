@@ -102,6 +102,23 @@ interface MacosApi : Library {
 
     fun clearWindowAlpha(windowPtr: Pointer?)
 
+    fun prepareWindowForPrewarm(
+        windowPtr: Pointer?,
+        x: Double,
+        width: Double,
+        height: Double,
+    ): Int
+
+    fun finishWindowPrewarm(windowPtr: Pointer?)
+
+    fun beginKeepResponsiveActivity()
+
+    fun endKeepResponsiveActivity()
+
+    fun startSystemPowerMonitor(callback: SystemPowerCallback)
+
+    fun stopSystemPowerMonitor()
+
     fun applyAcrylicBackground(
         windowPtr: Pointer?,
         isDark: Boolean,
@@ -172,4 +189,8 @@ fun interface FileResolverCallback : Callback {
 
 fun interface NetworkChangeCallback : Callback {
     fun invoke()
+}
+
+fun interface SystemPowerCallback : Callback {
+    fun invoke(isAwake: Int)
 }
