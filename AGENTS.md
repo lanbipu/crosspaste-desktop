@@ -22,6 +22,8 @@ Customizations live on `my-custom` across three main areas (keep new features co
   - `ui/paste/side/preview/SideCardTexts.kt` — card metadata/footer text helpers (with `SideCardTextsTest.kt`).
   - `ui/theme/DesktopAppUIFont.kt` — unified smaller card font scale (plain text, HTML, RTF).
   - `ui/paste/side/preview/ImageSidePreviewView.kt`, `BottomGradient.kt`, `UrlSidePreviewView.kt`, `FilesSidePreviewView.kt` — transparency checkerboard + `W × H` footer, inset non-strip images (strips ≥ 4:1 span full width), soft vertical gradient + site icon for links, gray file paths.
+  - `image/DesktopIconColorExtractor.kt` (with `DesktopIconColorExtractorTest.kt`) — keeps achromatic/translucent-glass app icons (e.g. Ghostty) light neutral gray (`#D9D9D9`) instead of boosting saturation to red.
+  - `image/coil/MipmapSkiaImageDecoder.kt` (with `MipmapSkiaImageDecoderTest.kt`), `image/coil/SideAppSourceIconTransformer.kt` (with `SideAppSourceIconTransformerTest.kt`), `DesktopAppModule.kt`, `ui/base/SideAppSourceIcon.kt` — decodes `APP_SOURCE` icons with trilinear mipmap filtering (`FilterQuality.Medium` at draw time) and trims only outer transparent padding with clean inset margins instead of cropping icon edges.
 - **Top bar & interactions**:
   - `ui/search/side/SearchBarStyle.kt` — shared flat `28dp` control metrics across search input, tag chips, and action buttons.
   - `ui/search/side/SideSearchInputView.kt`, `SearchTagsView.kt`, `EditableTagChip.kt`, `SearchWindowKeys.kt` — search bar collapses to a magnifier icon until activated; tag dots only; single-click instant tag filtering; `"paste to <app>"` hint and its i18n key removed.

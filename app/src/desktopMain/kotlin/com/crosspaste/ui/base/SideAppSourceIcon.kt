@@ -1,10 +1,14 @@
 package com.crosspaste.ui.base
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -20,6 +24,9 @@ import com.crosspaste.image.coil.ImageLoaderQualifiers
 import com.crosspaste.image.coil.SideAppSourceIconTransformer
 import com.crosspaste.ui.LocalDesktopAppSizeValueState
 import com.crosspaste.ui.paste.PasteDataScope
+import com.crosspaste.ui.theme.AppUISize.tiny
+import com.crosspaste.ui.theme.AppUISize.tiny2X
+import com.crosspaste.ui.theme.AppUISize.tiny3X
 import org.koin.compose.koinInject
 
 @Composable
@@ -34,7 +41,8 @@ fun PasteDataScope.SideAppSourceIcon(
 
     val density = LocalDensity.current
 
-    val sizePx = with(density) { appSizeValue.sideTitleHeight.roundToPx() }
+    val iconSize = (appSizeValue.sideTitleHeight - tiny3X * 2).coerceAtLeast(tiny)
+    val sizePx = with(density) { iconSize.roundToPx() }
     val requestSizePx = SideAppSourceIconTransformer.requestSize(sizePx)
 
     val model =
@@ -54,6 +62,7 @@ fun PasteDataScope.SideAppSourceIcon(
         model = model,
         imageLoader = appSourceLoader,
         contentDescription = pasteData.source,
+        filterQuality = FilterQuality.Medium,
         content = {
             val state by this.painter.state.collectAsState()
             when (state) {
@@ -63,7 +72,13 @@ fun PasteDataScope.SideAppSourceIcon(
                     defaultIcon()
                 }
                 else -> {
-                    SubcomposeAsyncImageContent()
+                    SubcomposeAsyncImageContent(
+                        modifier =
+                            Modifier
+                                .padding(start = tiny3X, top = tiny3X, end = tiny2X, bottom = tiny3X)
+                                .size(iconSize),
+                        contentScale = ContentScale.Fit,
+                    )
                 }
             }
         },

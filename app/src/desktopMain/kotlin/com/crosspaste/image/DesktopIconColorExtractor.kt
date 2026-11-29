@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import kotlin.io.path.readBytes
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -362,6 +363,13 @@ class DesktopIconColorExtractor(
         // Convert to HSV color space
         val hsv = rgbToHsv(r, g, b)
 
+        // Preserve achromatic/neutral colors (e.g. monochrome or translucent glass icons)
+        // instead of forcing saturation onto an undefined hue (which turns gray into red).
+        if (hsv[1] < ACHROMATIC_SATURATION_THRESHOLD) {
+            val neutralChannel = (hsv[2].coerceIn(NEUTRAL_MIN_VALUE, NEUTRAL_MAX_VALUE) * 255f).roundToInt()
+            return Color(neutralChannel, neutralChannel, neutralChannel)
+        }
+
         // Adjust saturation and brightness with precise thresholds
         hsv[1] =
             when {
@@ -403,5 +411,11 @@ class DesktopIconColorExtractor(
         val dg = p1.g - p2.g
         val db = p1.b - p2.b
         return sqrt((dr * dr + dg * dg + db * db).toDouble())
+    }
+
+    companion object {
+        private const val ACHROMATIC_SATURATION_THRESHOLD = 0.05f
+        private const val NEUTRAL_MIN_VALUE = 0.85f
+        private const val NEUTRAL_MAX_VALUE = 0.88f
     }
 }

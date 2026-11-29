@@ -54,6 +54,7 @@ import com.crosspaste.image.coil.GenerateImageFactory
 import com.crosspaste.image.coil.GenerateImageKeyer
 import com.crosspaste.image.coil.ImageKeyer
 import com.crosspaste.image.coil.ImageLoaderQualifiers
+import com.crosspaste.image.coil.MipmapSkiaImageDecoder
 import com.crosspaste.image.coil.UrlKeyer
 import com.crosspaste.image.coil.UserImageFactory
 import com.crosspaste.log.CrossPasteLogger
@@ -162,6 +163,7 @@ fun desktopAppModule(
                 .components {
                     add(AppSourceFactory(get()))
                         .add(AppSourceKeyer())
+                        .add(MipmapSkiaImageDecoder.Factory())
                 }.memoryCache { get<MemoryCache>() }
                 .build()
         }

@@ -4,7 +4,7 @@ import coil3.transform.Transformation
 
 object SideAppSourceIconTransformer : AppSourceIconTransformer {
 
-    override val transformations: List<Transformation> = listOf(AppSourceIconCropTransformation)
+    override val transformations: List<Transformation> = listOf(AppSourceIconTrimTransformation)
 
-    override fun requestSize(sizePx: Int): Int = AppSourceIconCropTransformation.requestSize(sizePx)
+    override fun requestSize(sizePx: Int): Int = AppSourceIconTrimTransformation.requestSize(sizePx)
 }
