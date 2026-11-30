@@ -48,6 +48,12 @@ class SmartImageDisplayStrategy(
         srcSize: Size,
         dstSize: Size,
     ): Size {
+        val aspectRatio = srcSize.height / srcSize.width
+        if (aspectRatio > longScreenshotThreshold && srcSize.height > longScreenshotMinHeight) {
+            val scale = dstSize.width / srcSize.width
+            return Size(srcSize.width * scale, srcSize.height * scale)
+        }
+
         val scaleX = dstSize.width / srcSize.width
         val scaleY = dstSize.height / srcSize.height
         val ratioDifference = abs(scaleX - scaleY) / max(scaleX, scaleY)

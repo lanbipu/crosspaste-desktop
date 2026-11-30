@@ -3,28 +3,40 @@ package com.crosspaste.image.coil
 import coil3.BitmapImage
 import coil3.ImageLoader
 import coil3.PlatformContext
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.SourceFetchResult
 import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.request.SuccessResult
 import coil3.size.Dimension
 import coil3.size.Precision
 import coil3.size.Size
+import com.crosspaste.paste.item.PasteCoordinate
+import com.crosspaste.paste.item.PasteFileCoordinate
 import com.crosspaste.path.UserDataPathProvider
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okio.Buffer
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Color
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
 import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MipmapSkiaImageDecoderTest {
@@ -185,6 +197,106 @@ class MipmapSkiaImageDecoderTest {
                     abs(centerR - 128) <= 8,
                     "Expected ImageLoader to invoke MipmapSkiaImageDecoder (~128), got $centerR",
                 )
+            } finally {
+                FileSystem.SYSTEM.deleteRecursively(tempDir)
+            }
+        }
+
+    @Test
+    fun `downscaling crisp screenshot text strokes produces smooth anti-aliased grays instead of harsh aliasing`() {
+        // Simulate a 2048x1024 Retina screenshot with dense 2px horizontal black strokes (like small UI text)
+        val png =
+            Surface.makeRasterN32Premul(2048, 1024).use { surface ->
+                val canvas: Canvas = surface.canvas
+                canvas.clear(Color.WHITE)
+                Paint().use { black ->
+                    black.color = Color.BLACK
+                    var y = 64f
+                    while (y < 960f) {
+                        canvas.drawRect(Rect.makeXYWH(64f, y, 1920f, 2f), black)
+                        y += 8f
+                    }
+                }
+                surface.makeImageSnapshot().use { snapshot ->
+                    snapshot.encodeToData()!!.bytes
+                }
+            }
+
+        val options =
+            Options(
+                context = PlatformContext.INSTANCE,
+                size = Size(256, 128),
+                precision = Precision.INEXACT,
+            )
+        val result = MipmapSkiaImageDecoder.decodeBytes(png, options)
+        val bitmap = assertIs<BitmapImage>(result.image).bitmap
+        assertEquals(256, bitmap.width)
+        assertEquals(128, bitmap.height)
+
+        // Each 8px vertical period has 2px black + 6px white -> area-averaged luminance is ~191 (75% white).
+        // Nearest-neighbor hits pure 0 or pure 255 randomly; trilinear mipmapping stays smoothly around ~191.
+        for (y in 16 until 112) {
+            val luma = (bitmap.getColor(128, y) ushr 16) and 0xFF
+            assertTrue(
+                luma in 165..215,
+                "Expected smooth anti-aliased luminance (~191) at row $y, got $luma (nearest-neighbor aliasing?)",
+            )
+        }
+    }
+
+    @Test
+    fun `factory returns null for SVG sources so SvgDecoder handles them in USER_IMAGE loader`() =
+        runTest {
+            val svgText =
+                """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">""" +
+                    """<rect width="64" height="64" fill="#ff0000"/></svg>"""
+            val options = Options(context = PlatformContext.INSTANCE, size = Size(64, 64))
+            val loader = ImageLoader.Builder(PlatformContext.INSTANCE).build()
+
+            val withMime =
+                SourceFetchResult(
+                    source = ImageSource(Buffer().writeUtf8(svgText), FileSystem.SYSTEM),
+                    mimeType = "image/svg+xml",
+                    dataSource = DataSource.MEMORY_CACHE,
+                )
+            val withoutMime =
+                SourceFetchResult(
+                    source = ImageSource(Buffer().writeUtf8(svgText), FileSystem.SYSTEM),
+                    mimeType = null,
+                    dataSource = DataSource.MEMORY_CACHE,
+                )
+
+            assertNull(MipmapSkiaImageDecoder.Factory().create(withMime, options, loader))
+            assertNull(MipmapSkiaImageDecoder.Factory().create(withoutMime, options, loader))
+
+            // End-to-end through UserImageFactory + MipmapSkiaImageDecoder.Factory + ServiceLoader SvgDecoder
+            val tempDir = Files.createTempDirectory("mipmap_svg_test").toOkioPath()
+            try {
+                val svgPath = tempDir.resolve("sample.svg")
+                FileSystem.SYSTEM.write(svgPath) { writeUtf8(svgText) }
+                val userLoader =
+                    ImageLoader
+                        .Builder(PlatformContext.INSTANCE)
+                        .components {
+                            add(UserImageFactory())
+                                .add(ImageKeyer())
+                                .add(MipmapSkiaImageDecoder.Factory())
+                        }.build()
+
+                val coordinate =
+                    PasteFileCoordinate(
+                        pasteCoordinate = PasteCoordinate(id = 1L, appInstanceId = "local", createTime = 0L),
+                        filePath = svgPath,
+                    )
+                val request =
+                    ImageRequest
+                        .Builder(PlatformContext.INSTANCE)
+                        .data(ImageItem(coordinate))
+                        .size(64, 64)
+                        .build()
+
+                val result = assertIs<SuccessResult>(userLoader.execute(request))
+                assertTrue(result.image.width > 0 && result.image.height > 0)
             } finally {
                 FileSystem.SYSTEM.deleteRecursively(tempDir)
             }

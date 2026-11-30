@@ -173,6 +173,7 @@ fun desktopAppModule(
                 .components {
                     add(FaviconFactory(get()))
                         .add(UrlKeyer())
+                        .add(MipmapSkiaImageDecoder.Factory())
                 }.memoryCache { get<MemoryCache>() }
                 .build()
         }
@@ -182,6 +183,7 @@ fun desktopAppModule(
                 .components {
                     add(GenerateImageFactory(get()))
                         .add(GenerateImageKeyer())
+                        .add(MipmapSkiaImageDecoder.Factory())
                 }.memoryCache { get<MemoryCache>() }
                 .build()
         }
@@ -191,6 +193,7 @@ fun desktopAppModule(
                 .components {
                     add(UserImageFactory())
                         .add(ImageKeyer())
+                        .add(MipmapSkiaImageDecoder.Factory())
                 }.memoryCache { get<MemoryCache>() }
                 .build()
         }

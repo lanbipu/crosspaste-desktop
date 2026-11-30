@@ -11,6 +11,7 @@ import coil3.request.Options
 import coil3.request.maxBitmapSize
 import coil3.size.Dimension
 import coil3.size.Precision
+import coil3.svg.isSvg
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.FilterMipmap
@@ -21,11 +22,12 @@ import org.jetbrains.skia.Rect
 import kotlin.math.roundToInt
 
 /**
- * Skia bitmap decoder for desktop app icons that downscales using trilinear mipmap filtering
+ * Skia bitmap decoder for desktop raster images that downscales using trilinear mipmap filtering
  * instead of Coil 3's default `SamplingMode.DEFAULT` (nearest-neighbor, no mipmaps).
  *
- * High-resolution macOS icons with frosted-glass grain (such as Ghostty's `glass` icon) alias
- * severely into visible salt-and-pepper noise when point-sampled from 1024px down to ~150px.
+ * Without mipmapping, high-resolution Retina screenshots with text and macOS icons with
+ * frosted-glass grain alias severely into jagged, broken strokes or salt-and-pepper noise when
+ * point-sampled down to search-card thumbnail sizes.
  */
 class MipmapSkiaImageDecoder(
     private val source: ImageSource,
@@ -42,11 +44,19 @@ class MipmapSkiaImageDecoder(
             result: SourceFetchResult,
             options: Options,
             imageLoader: ImageLoader,
-        ): Decoder = MipmapSkiaImageDecoder(result.source, options)
+        ): Decoder? {
+            if (isSvgSource(result)) return null
+            return MipmapSkiaImageDecoder(result.source, options)
+        }
     }
 
     companion object {
+        private const val MIME_TYPE_SVG = "image/svg+xml"
         private val TRILINEAR_SAMPLING = FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR)
+
+        internal fun isSvgSource(result: SourceFetchResult): Boolean =
+            result.mimeType.equals(MIME_TYPE_SVG, ignoreCase = true) ||
+                DecodeUtils.isSvg(result.source.source())
 
         internal fun decodeBytes(
             bytes: ByteArray,

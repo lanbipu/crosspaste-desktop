@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
 import coil3.ImageLoader
@@ -34,6 +35,7 @@ import com.crosspaste.ui.base.SmartImageDisplayStrategy
 import com.crosspaste.ui.theme.AppUISize.gigantic
 import com.crosspaste.ui.theme.AppUISize.tiny
 import okio.Path
+import kotlin.math.roundToInt
 
 @Composable
 fun BoxScope.StaticImageSidePreview(
@@ -63,8 +65,10 @@ fun BoxScope.StaticImageSidePreview(
             ImageRequest
                 .Builder(platformContext)
                 .data(ImageItem(pasteFileCoordinate))
-                .size(width = requestSize.width.toInt(), height = requestSize.height.toInt())
-                .precision(Precision.INEXACT)
+                .size(
+                    width = requestSize.width.roundToInt().coerceAtLeast(1),
+                    height = requestSize.height.roundToInt().coerceAtLeast(1),
+                ).precision(Precision.INEXACT)
                 .crossfade(true)
                 .build()
         }
@@ -75,6 +79,7 @@ fun BoxScope.StaticImageSidePreview(
         imageLoader = imageLoader,
         contentDescription = "imageType",
         contentScale = ContentScale.Fit,
+        filterQuality = FilterQuality.Medium,
         content = {
             val state by painter.state.collectAsState()
             when (state) {

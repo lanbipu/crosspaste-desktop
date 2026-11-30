@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalDensity
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -94,6 +95,7 @@ fun VideoFilePreviewContent(
                 model = request,
                 imageLoader = userImageLoader,
                 contentDescription = "video thumbnail",
+                filterQuality = FilterQuality.Medium,
                 content = {
                     val state by painter.state.collectAsState()
                     when (state) {

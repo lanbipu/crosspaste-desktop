@@ -77,6 +77,11 @@ class SideImagePhotoFrameTest {
         assertEquals(264f, layout.innerSizePx.height, absoluteTolerance = 0.01f)
         assertEquals(336f, layout.outerSizePx.width, absoluteTolerance = 0.01f)
         assertEquals(280f, layout.outerSizePx.height, absoluteTolerance = 0.01f)
+
+        // Decode request size must also target FillWidth (320px wide), not shrink to 52px wide
+        val requestSize = strategy.computeRequestSize(src, Size(320f, 264f))
+        assertEquals(320f, requestSize.width, absoluteTolerance = 0.01f)
+        assertEquals(1600f, requestSize.height, absoluteTolerance = 0.01f)
     }
 
     @Test

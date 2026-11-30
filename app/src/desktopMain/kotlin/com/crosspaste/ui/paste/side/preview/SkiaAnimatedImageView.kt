@@ -19,6 +19,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -205,6 +206,7 @@ fun SkiaAnimatedImageView(
                         contentDescription = path.name,
                         contentScale = displayResult.contentScale,
                         alignment = displayResult.alignment,
+                        filterQuality = FilterQuality.Medium,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -214,6 +216,7 @@ fun SkiaAnimatedImageView(
                     contentDescription = path.name,
                     contentScale = displayResult.contentScale,
                     alignment = displayResult.alignment,
+                    filterQuality = FilterQuality.Medium,
                     modifier = modifier,
                 )
             }
