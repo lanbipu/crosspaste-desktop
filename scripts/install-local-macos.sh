@@ -9,9 +9,12 @@
 #     checksum-verified here), because Compose packaging rejects Homebrew JDKs.
 #   * The jlink-trimmed runtime lacks java.sql / java.management / jdk.unsupported,
 #     so the bundle's runtime is replaced with the full JBR (as shipped officially).
-#   * PRODUCTION resolves libcrypto at <resources>/runtime/Contents/Home/lib
-#     (Conveyor layout), i.e. Contents/app/runtime/... in a Compose bundle;
-#     without it pairing v3 is disabled.
+#   * Compose packaging sets compose.application.resources.dir=$APPDIR/resources
+#     (Contents/app/resources), whereas MacosAppPathProvider expects Conveyor's
+#     Contents/Resources layout to derive both the .app root and runtime lib dir.
+#     The script rewrites it to $APPDIR/../Resources, places libcrypto.3.dylib in
+#     Contents/runtime/Contents/Home/lib (without it pairing v3 is disabled), and
+#     bundles app/script/mac_start.sh as Contents/bin/start.sh for in-app restart.
 #   * MacosApi.swift uses macOS 26 SDK APIs (NSGlassEffectView). With an older
 #     SDK the dylib is compiled from a copy that drops the Liquid Glass branch
 #     (falls back to NSVisualEffectView, which is what macOS < 26 uses anyway).
@@ -228,11 +231,19 @@ rm -rf "$STAGE/Contents/runtime"
 cp -R "$JBR_DIR" "$STAGE/Contents/runtime"
 chmod -R u+w "$STAGE"
 rm -rf "$STAGE/Contents/runtime/Contents/Home/"{jmods,include,demo,man}
-mkdir -p "$STAGE/Contents/app/runtime/Contents/Home/lib"
-cp "$LIBCRYPTO" "$STAGE/Contents/app/runtime/Contents/Home/lib/"
+cp "$LIBCRYPTO" "$STAGE/Contents/runtime/Contents/Home/lib/"
+mkdir -p "$STAGE/Contents/bin"
+cp "app/script/mac_start.sh" "$STAGE/Contents/bin/start.sh"
+chmod +x "$STAGE/Contents/bin/start.sh"
+if [ -d "$STAGE/Contents/app/resources" ]; then
+    cp -Rn "$STAGE/Contents/app/resources/." "$STAGE/Contents/Resources/" 2> /dev/null || true
+fi
 APP_CFG="$STAGE/Contents/app/crosspaste.cfg"
 [ -f "$APP_CFG" ] || die "$APP_CFG not found"
 grep -q '^\[JavaOptions\]$' "$APP_CFG" || die "no [JavaOptions] section in $APP_CFG"
+sed -i '' 's|^java-options=-Dcompose\.application\.resources\.dir=\$APPDIR/resources$|java-options=-Dcompose.application.resources.dir=$APPDIR/../Resources|' "$APP_CFG"
+grep -q '^java-options=-Dcompose\.application\.resources\.dir=\$APPDIR/\.\./Resources$' "$APP_CFG" ||
+    die "unexpected compose.application.resources.dir entry in $APP_CFG"
 grep -q 'crosspaste.localSecretStore=' "$APP_CFG" ||
     echo 'java-options=-Dcrosspaste.localSecretStore=file' >> "$APP_CFG"
 xattr -cr "$STAGE"
@@ -262,6 +273,7 @@ if pgrep -f "$TARGET/Contents/MacOS/" > /dev/null; then
     pkill -f "$TARGET/Contents/MacOS/" || true
     sleep 1
 fi
+launchctl bootout "gui/$(id -u)/com.crosspaste.mac" > /dev/null 2>&1 || true
 
 log "Installing to $TARGET"
 rm -rf "$TARGET"

@@ -14,6 +14,7 @@ import com.composables.icons.materialsymbols.rounded.Palette
 import com.composables.icons.materialsymbols.rounded.Rocket_launch
 import com.composables.icons.materialsymbols.rounded.System_update
 import com.crosspaste.app.AppInfo
+import com.crosspaste.app.AppStartUpService
 import com.crosspaste.app.WindowsUpdateChannel
 import com.crosspaste.app.WindowsZipUpdater
 import com.crosspaste.config.DesktopConfigManager
@@ -23,11 +24,14 @@ import com.crosspaste.ui.LocalThemeExtState
 import com.crosspaste.ui.NavigationManager
 import com.crosspaste.ui.base.IconData
 import com.crosspaste.ui.theme.AppUISize.xxxxLarge
+import com.crosspaste.utils.GlobalCoroutineScope.ioCoroutineDispatcher
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 @Composable
 fun MainSettingsContentView() {
     val appInfo = koinInject<AppInfo>()
+    val appStartUpService = koinInject<AppStartUpService>()
     val configManager = koinInject<DesktopConfigManager>()
     val navigationManager = koinInject<NavigationManager>()
     val windowsZipUpdater = koinInject<WindowsZipUpdater>()
@@ -56,6 +60,9 @@ fun MainSettingsContentView() {
             checked = config.enableAutoStartUp,
         ) {
             configManager.updateConfig("enableAutoStartUp", it)
+            ioCoroutineDispatcher.launch {
+                appStartUpService.followConfig()
+            }
         }
         if (inAppUpdates) {
             HorizontalDivider(modifier = Modifier.padding(start = xxxxLarge))

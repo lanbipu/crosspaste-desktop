@@ -31,6 +31,7 @@ class DesktopAppStartUpService(
             throw IllegalStateException("Unsupported platform: $platform")
         }
 
+    @Synchronized
     override fun followConfig() {
         if (isProduction) {
             appStartUpService.followConfig()
@@ -44,12 +45,14 @@ class DesktopAppStartUpService(
             false
         }
 
+    @Synchronized
     override fun makeAutoStartUp() {
         if (isProduction) {
             appStartUpService.makeAutoStartUp()
         }
     }
 
+    @Synchronized
     override fun removeAutoStartUp() {
         if (isProduction) {
             appStartUpService.removeAutoStartUp()
@@ -70,6 +73,14 @@ class MacAppStartUpService(
 
     private val filePersist = FilePersist
 
+    private fun plistPath() = appPathProvider.userHome.resolve("Library/LaunchAgents/$plist")
+
+    private fun expectedPlistBytes(): ByteArray =
+        buildMacLaunchAgentPlist(
+            bundleId = crosspasteBundleID,
+            executablePath = resolveMacAppExecutablePath(appPathProvider.pasteAppPath),
+        ).encodeToByteArray()
+
     override fun followConfig() {
         if (configManager.getCurrentConfig().enableAutoStartUp) {
             makeAutoStartUp()
@@ -78,40 +89,28 @@ class MacAppStartUpService(
         }
     }
 
-    override fun isAutoStartUp(): Boolean =
-        appPathProvider.userHome
-            .resolve("Library/LaunchAgents/$plist")
-            .toFile()
-            .exists()
+    override fun isAutoStartUp(): Boolean {
+        val plistFile = plistPath().toFile()
+        if (!plistFile.exists()) {
+            return false
+        }
+        return runCatching {
+            plistFile.readBytes().contentEquals(expectedPlistBytes())
+        }.getOrDefault(false)
+    }
 
     override fun makeAutoStartUp() {
         runCatching {
-            if (!isAutoStartUp()) {
-                logger.info { "Make auto startup" }
-                val plistPath = appPathProvider.userHome.resolve("Library/LaunchAgents/$plist")
+            val targetPath = plistPath()
+            val expected = expectedPlistBytes()
+            val existing = runCatching { targetPath.toFile().takeIf { it.exists() }?.readBytes() }.getOrNull()
+            if (existing == null || !existing.contentEquals(expected)) {
+                logger.info {
+                    if (existing == null) "Make auto startup" else "Update stale auto startup plist"
+                }
                 filePersist
-                    .createOneFilePersist(plistPath)
-                    .saveBytes(
-                        """
-                        <?xml version="1.0" encoding="UTF-8"?>
-                        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-                        <plist version="1.0">
-                        <dict>
-                            <key>Label</key>
-                            <string>$crosspasteBundleID</string>
-                            <key>ProgramArguments</key>
-                            <array>
-                                <string>${
-                            appPathProvider.pasteAppPath.resolve("Contents/MacOS/CrossPaste")
-                        }</string>
-                                <string>--minimize</string>
-                            </array>
-                            <key>RunAtLoad</key>
-                            <true/>
-                        </dict>
-                        </plist>
-                        """.trimIndent().encodeToByteArray(),
-                    )
+                    .createOneFilePersist(targetPath)
+                    .saveBytes(expected)
             }
         }.onFailure { e ->
             logger.error(e) { "Failed to make auto startup" }
@@ -120,12 +119,10 @@ class MacAppStartUpService(
 
     override fun removeAutoStartUp() {
         runCatching {
-            if (isAutoStartUp()) {
+            val plistFile = plistPath().toFile()
+            if (plistFile.exists()) {
                 logger.info { "Remove auto startup" }
-                appPathProvider.userHome
-                    .resolve("Library/LaunchAgents/$plist")
-                    .toFile()
-                    .delete()
+                plistFile.delete()
             }
         }.onFailure { e ->
             logger.error(e) { "Failed to remove auto startup" }
