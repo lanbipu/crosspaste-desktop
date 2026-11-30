@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Broken_image
 import com.crosspaste.ui.base.SmartImageDisplayStrategy
@@ -159,6 +160,8 @@ fun SkiaAnimatedImageView(
     smartImageDisplayStrategy: SmartImageDisplayStrategy,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    frameWrapper: (@Composable (srcSize: Size, contentScale: ContentScale, content: @Composable () -> Unit) -> Unit)? =
+        null,
 ) {
     var frameState by remember(path) { mutableStateOf<FrameState>(FrameState.Loading) }
     val playing by rememberUpdatedState(isPlaying)
@@ -195,13 +198,25 @@ fun SkiaAnimatedImageView(
                         dstSize = targetSizePx,
                     )
                 }
-            Image(
-                bitmap = current.imageBitmap,
-                contentDescription = path.name,
-                contentScale = displayResult.contentScale,
-                alignment = displayResult.alignment,
-                modifier = modifier,
-            )
+            if (frameWrapper != null) {
+                frameWrapper(current.srcSize, displayResult.contentScale) {
+                    Image(
+                        bitmap = current.imageBitmap,
+                        contentDescription = path.name,
+                        contentScale = displayResult.contentScale,
+                        alignment = displayResult.alignment,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                Image(
+                    bitmap = current.imageBitmap,
+                    contentDescription = path.name,
+                    contentScale = displayResult.contentScale,
+                    alignment = displayResult.alignment,
+                    modifier = modifier,
+                )
+            }
         }
     }
 }

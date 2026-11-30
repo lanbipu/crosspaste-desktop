@@ -1,6 +1,7 @@
 package com.crosspaste.ui.paste.side.preview
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
@@ -41,6 +41,7 @@ fun BoxScope.StaticImageSidePreview(
     pasteFileCoordinate: PasteFileCoordinate,
     intSize: IntSize?,
     targetSizePx: Size,
+    maxOuterSizePx: Size,
     smartImageDisplayStrategy: SmartImageDisplayStrategy,
     imageLoader: ImageLoader,
     platformContext: PlatformContext,
@@ -69,7 +70,7 @@ fun BoxScope.StaticImageSidePreview(
         }
 
     SubcomposeAsyncImage(
-        modifier = Modifier.fillMaxSize().clipToBounds(),
+        modifier = Modifier.fillMaxSize(),
         model = request,
         imageLoader = imageLoader,
         contentDescription = "imageType",
@@ -79,17 +80,30 @@ fun BoxScope.StaticImageSidePreview(
             when (state) {
                 is AsyncImagePainter.State.Loading -> StaticLoadingIndicator()
                 is AsyncImagePainter.State.Error -> StaticBrokenIcon(imagePath.name)
-                else -> {
+                is AsyncImagePainter.State.Empty -> Unit
+                is AsyncImagePainter.State.Success -> {
                     val intrinsicSize = painter.intrinsicSize
                     val displayResult =
                         smartImageDisplayStrategy.compute(
                             srcSize = Size(intrinsicSize.width, intrinsicSize.height),
                             dstSize = targetSizePx,
                         )
-                    SubcomposeAsyncImageContent(
-                        contentScale = displayResult.contentScale,
-                        alignment = displayResult.alignment,
-                    )
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SideImagePhotoFrame(
+                            srcSize = intrinsicSize,
+                            maxOuterSize = maxOuterSizePx,
+                            contentScale = displayResult.contentScale,
+                        ) {
+                            this@SubcomposeAsyncImage.SubcomposeAsyncImageContent(
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = displayResult.contentScale,
+                                alignment = displayResult.alignment,
+                            )
+                        }
+                    }
                 }
             }
         },

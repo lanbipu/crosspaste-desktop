@@ -1,12 +1,13 @@
 package com.crosspaste.ui.paste.side.preview
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Size
 import com.crosspaste.app.UserAttentionService
 import com.crosspaste.ui.base.SmartImageDisplayStrategy
@@ -16,6 +17,7 @@ import okio.Path
 fun BoxScope.AnimatedImageSidePreview(
     imagePath: Path,
     targetSizePx: Size,
+    maxOuterSizePx: Size,
     smartImageDisplayStrategy: SmartImageDisplayStrategy,
     userAttentionService: UserAttentionService,
 ) {
@@ -30,6 +32,20 @@ fun BoxScope.AnimatedImageSidePreview(
         targetSizePx = targetSizePx,
         smartImageDisplayStrategy = smartImageDisplayStrategy,
         isPlaying = isAttentive,
-        modifier = Modifier.fillMaxSize().clipToBounds(),
+        modifier = Modifier.fillMaxSize(),
+        frameWrapper = { srcSize, contentScale, imageContent ->
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                SideImagePhotoFrame(
+                    srcSize = srcSize,
+                    maxOuterSize = maxOuterSizePx,
+                    contentScale = contentScale,
+                ) {
+                    imageContent()
+                }
+            }
+        },
     )
 }

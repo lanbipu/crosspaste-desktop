@@ -1,7 +1,7 @@
 package com.crosspaste.ui.paste.side.preview
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
@@ -35,7 +35,6 @@ import com.crosspaste.ui.paste.PasteDataScope
 import com.crosspaste.ui.theme.AppUISize.small2X
 import com.crosspaste.ui.theme.AppUISize.tiny
 import com.crosspaste.ui.theme.AppUISize.xxxLarge
-import com.crosspaste.ui.theme.AppUISize.zero
 import com.crosspaste.utils.getFileUtils
 import com.crosspaste.utils.ioDispatcher
 import kotlinx.coroutines.withContext
@@ -88,17 +87,18 @@ fun PasteDataScope.ImageSidePreviewView() {
         value = withContext(ioDispatcher) { imageHandler.readSize(imagePath) }
     }
 
-    // Wide strips span the card width; other pictures sit centered with side margins
-    val horizontalInset = if (isSideWideStrip(intSize?.width, intSize?.height)) zero else xxxLarge
+    // Wide strips stay near-full-width with a slim margin so the white photo border & shadow
+    // stay unclipped; other pictures sit centered with generous side margins
+    val horizontalInset = if (isSideWideStrip(intSize?.width, intSize?.height)) tiny else xxxLarge
 
     val density = LocalDensity.current
     val targetUiSize = LocalDesktopAppSizeValueState.current.sidePasteContentSize
     val targetSizePx =
         with(density) {
-            // Matches the padding of the image box below
+            // Matches the inner opening of SideImagePhotoFrame inside the padded image box below
             Size(
-                (targetUiSize.width - horizontalInset * 2).toPx().coerceAtLeast(1f),
-                (targetUiSize.height - small2X - xxxLarge).toPx().coerceAtLeast(1f),
+                (targetUiSize.width - horizontalInset * 2 - SIDE_IMAGE_FRAME_BORDER * 2).toPx().coerceAtLeast(1f),
+                (targetUiSize.height - small2X - xxxLarge - SIDE_IMAGE_FRAME_BORDER * 2).toPx().coerceAtLeast(1f),
             )
         }
 
@@ -126,17 +126,23 @@ fun PasteDataScope.ImageSidePreviewView() {
         // Paste-style image card: the whole content area is a transparency checkerboard and
         // the whole picture sits on it, clear of the one-line gray footer
         SideCheckerboard(modifier = Modifier.fillMaxSize())
-        Box(
+        BoxWithConstraints(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(start = horizontalInset, top = small2X, end = horizontalInset, bottom = xxxLarge),
             contentAlignment = Alignment.Center,
         ) {
+            val maxOuterSizePx =
+                Size(
+                    width = constraints.maxWidth.toFloat().coerceAtLeast(1f),
+                    height = constraints.maxHeight.toFloat().coerceAtLeast(1f),
+                )
             if (imagePath.isAnimatedImage()) {
                 AnimatedImageSidePreview(
                     imagePath = imagePath,
                     targetSizePx = targetSizePx,
+                    maxOuterSizePx = maxOuterSizePx,
                     smartImageDisplayStrategy = smartImageDisplayStrategy,
                     userAttentionService = userAttentionService,
                 )
@@ -146,6 +152,7 @@ fun PasteDataScope.ImageSidePreviewView() {
                     pasteFileCoordinate = pasteFileCoordinate,
                     intSize = intSize,
                     targetSizePx = targetSizePx,
+                    maxOuterSizePx = maxOuterSizePx,
                     smartImageDisplayStrategy = smartImageDisplayStrategy,
                     imageLoader = userImageLoader,
                     platformContext = platformContext,
