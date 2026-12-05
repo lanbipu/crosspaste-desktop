@@ -20,6 +20,10 @@
 #     (falls back to NSVisualEffectView, which is what macOS < 26 uses anyway).
 #   * Java ignores HTTPS_PROXY, so a detected proxy is passed to Gradle, and
 #     dependency downloads are retried on flaky networks.
+#   * Gradle outputs an intermediate app/build/compose/binaries/main/app/crosspaste.app
+#     bundle that macOS Spotlight indexes as a duplicate "crosspaste" entry.
+#     The script moves it under a .noindex cache directory so Spotlight ignores
+#     it while --skip-build can still reuse it.
 #   * The result is signed (no hardened runtime) for local use with the fixed
 #     identity from scripts/create-local-codesign-identity.sh, so the Accessibility
 #     grant survives reinstalls. Without it the bundle is ad-hoc signed, and every
@@ -58,7 +62,7 @@ for arg in "$@"; do
         --no-launch) LAUNCH=0 ;;
         --skip-build) SKIP_BUILD=1 ;;
         -h | --help)
-            sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+            awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
             exit 0
             ;;
         *)
@@ -220,13 +224,23 @@ fi
 
 # region Stage bundle
 BUILT_APP="app/build/compose/binaries/main/app/crosspaste.app"
+CACHED_APP="app/build/local-install.noindex/crosspaste.app"
 LIBCRYPTO="app/openssl/$OPENSSL_TARGET/libcrypto.3.dylib"
-[ -d "$BUILT_APP" ] || die "$BUILT_APP not found; run without --skip-build"
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [ -d "$BUILT_APP" ]; then
+    # Move the intermediate Gradle .app out of Spotlight-indexed directories
+    # while keeping it cached for --skip-build.
+    [ -x "$LSREGISTER" ] && "$LSREGISTER" -u "$ROOT/$BUILT_APP" > /dev/null 2>&1 || true
+    rm -rf "$CACHED_APP"
+    mkdir -p "$(dirname "$CACHED_APP")"
+    mv "$BUILT_APP" "$CACHED_APP"
+fi
+[ -d "$CACHED_APP" ] || die "$CACHED_APP not found; run without --skip-build"
 [ -f "$LIBCRYPTO" ] || die "$LIBCRYPTO not found; run without --skip-build"
 
 log "Assembling $APP_NAME"
 STAGE="$WORK/$APP_NAME"
-cp -R "$BUILT_APP" "$STAGE"
+cp -R "$CACHED_APP" "$STAGE"
 rm -rf "$STAGE/Contents/runtime"
 cp -R "$JBR_DIR" "$STAGE/Contents/runtime"
 chmod -R u+w "$STAGE"

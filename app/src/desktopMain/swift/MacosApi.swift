@@ -8,9 +8,23 @@ import QuickLookThumbnailing
 import Security
 import UserNotifications
 
+// AppKit's NSPasteboard (especially _NSPasteboardOwnersCollection) is not thread-safe.
+// Run pasteboard operations synchronously on the main thread so they serialize with
+// AWT's CClipboard and AppKit's own ownership callbacks.
+private func onMainThread<T>(_ work: () -> T) -> T {
+    if Thread.isMainThread {
+        return autoreleasepool(invoking: work)
+    }
+    return DispatchQueue.main.sync {
+        autoreleasepool(invoking: work)
+    }
+}
+
 @_cdecl("getPasteboardChangeCount")
 public func getPasteboardChangeCount() -> Int {
-    return NSPasteboard.general.changeCount
+    return onMainThread {
+        NSPasteboard.general.changeCount
+    }
 }
 
 // Returns all distinct pasteboard type identifiers for the current pasteboard
@@ -19,21 +33,25 @@ public func getPasteboardChangeCount() -> Int {
 // platforms share one extensible rule set without changing the Swift ABI.
 @_cdecl("getPasteboardTypes")
 public func getPasteboardTypes(expectedChangeCount: Int) -> UnsafePointer<CChar>? {
-    let pasteboard = NSPasteboard.general
-    guard pasteboard.changeCount == expectedChangeCount else { return nil }
-    var seen = Set<String>()
-    var types = [String]()
-    if let items = pasteboard.pasteboardItems {
-        for item in items {
-            for type in item.types {
-                let raw = type.rawValue
-                if seen.insert(raw).inserted {
-                    types.append(raw)
+    let joined: String? = onMainThread {
+        let pasteboard = NSPasteboard.general
+        guard pasteboard.changeCount == expectedChangeCount else { return nil }
+        var seen = Set<String>()
+        var types = [String]()
+        if let items = pasteboard.pasteboardItems {
+            for item in items {
+                for type in item.types {
+                    let raw = type.rawValue
+                    if seen.insert(raw).inserted {
+                        types.append(raw)
+                    }
                 }
             }
         }
+        return types.joined(separator: "\n")
     }
-    return UnsafePointer<CChar>(strdup(types.joined(separator: "\n")))
+    guard let joined else { return nil }
+    return UnsafePointer<CChar>(strdup(joined))
 }
 
 // MARK: - Lazy file pasteboard support (NSPasteboardItemDataProvider)
@@ -68,45 +86,47 @@ public func writeFilesToPasteboard(
 ) -> Int {
     guard count > 0 else { return -1 }
 
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
+    return onMainThread {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
 
-    activeProviders.removeAll()
+        activeProviders.removeAll()
 
-    var items: [NSPasteboardItem] = []
-    for i: Int32 in 0..<count {
-        let index = i
-        let pathProvider = { () -> String? in
-            let bufferSize: Int32 = 4096
-            let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: Int(bufferSize))
-            defer { buffer.deallocate() }
-            let length = resolver(index, buffer, bufferSize)
-            guard length >= 0 else { return nil }
-            return String(cString: buffer)
+        var items: [NSPasteboardItem] = []
+        for i: Int32 in 0..<count {
+            let index = i
+            let pathProvider = { () -> String? in
+                let bufferSize: Int32 = 4096
+                let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: Int(bufferSize))
+                defer { buffer.deallocate() }
+                let length = resolver(index, buffer, bufferSize)
+                guard length >= 0 else { return nil }
+                return String(cString: buffer)
+            }
+            let provider = LazyFilePasteboardProvider(pathProvider: pathProvider)
+            activeProviders.append(provider)
+
+            let item = NSPasteboardItem()
+            // Lazy: data is provided via callback only when the pasteboard consumer reads it
+            item.setDataProvider(provider, forTypes: [.fileURL])
+            // Eager: mark as CrossPaste to prevent self-consumption in the polling loop
+            item.setData(Data(), forType: NSPasteboard.PasteboardType("com.crosspaste"))
+            items.append(item)
         }
-        let provider = LazyFilePasteboardProvider(pathProvider: pathProvider)
-        activeProviders.append(provider)
 
-        let item = NSPasteboardItem()
-        // Lazy: data is provided via callback only when the pasteboard consumer reads it
-        item.setDataProvider(provider, forTypes: [.fileURL])
-        // Eager: mark as CrossPaste to prevent self-consumption in the polling loop
-        item.setData(Data(), forType: NSPasteboard.PasteboardType("com.crosspaste"))
-        items.append(item)
+        let success = pasteboard.writeObjects(items)
+        return success ? pasteboard.changeCount : -1
     }
-
-    let success = pasteboard.writeObjects(items)
-    return success ? pasteboard.changeCount : -1
 }
 
 @_cdecl("getProvideDataCallCount")
 public func getProvideDataCallCount() -> Int32 {
-    return provideDataCallCount
+    return onMainThread { provideDataCallCount }
 }
 
 @_cdecl("resetProvideDataCallCount")
 public func resetProvideDataCallCount() {
-    provideDataCallCount = 0
+    onMainThread { provideDataCallCount = 0 }
 }
 
 @_cdecl("getPassword")
@@ -263,14 +283,23 @@ private func resolveAppName(forBundleIdentifier bundleId: String) -> String? {
 // absent, stale, or the bundle cannot be resolved.
 @_cdecl("getPasteboardSourceAppInfo")
 public func getPasteboardSourceAppInfo(expectedChangeCount: Int) -> UnsafePointer<CChar>? {
-    let pasteboard = NSPasteboard.general
-    guard pasteboard.changeCount == expectedChangeCount,
-          let items = pasteboard.pasteboardItems else { return nil }
-    let sourceType = NSPasteboard.PasteboardType("org.nspasteboard.source")
-    for item in items {
-        guard let raw = item.string(forType: sourceType) else { continue }
-        let bundleId = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !bundleId.isEmpty else { continue }
+    let bundleIds: [String]? = onMainThread {
+        let pasteboard = NSPasteboard.general
+        guard pasteboard.changeCount == expectedChangeCount,
+              let items = pasteboard.pasteboardItems else { return nil }
+        let sourceType = NSPasteboard.PasteboardType("org.nspasteboard.source")
+        var ids = [String]()
+        for item in items {
+            guard let raw = item.string(forType: sourceType) else { continue }
+            let bundleId = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !bundleId.isEmpty {
+                ids.append(bundleId)
+            }
+        }
+        return ids
+    }
+    guard let bundleIds else { return nil }
+    for bundleId in bundleIds {
         if let name = resolveAppName(forBundleIdentifier: bundleId) {
             return UnsafePointer<CChar>(strdup("\(bundleId)\n\(name)"))
         }

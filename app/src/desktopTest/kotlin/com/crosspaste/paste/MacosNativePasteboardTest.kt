@@ -12,9 +12,18 @@ import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
+import java.awt.datatransfer.ClipboardOwner
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -426,6 +435,98 @@ class MacosNativePasteboardTest {
             assertNull(MacAppUtils.getPasteboardSourceAppInfo(changeCount))
         } finally {
             cleanupClipboard()
+        }
+    }
+
+    @Test
+    fun `concurrent pasteboard polling and AWT clipboard writes remain safe and monotonic`() {
+        val writeCount = 100
+        val initialCount = MacAppUtils.getPasteboardChangeCount()
+        val done = AtomicBoolean(false)
+        val readIterations = AtomicInteger(0)
+        val started = CountDownLatch(3)
+        val failure = AtomicReference<Throwable?>()
+        val owner = ClipboardOwner { _, _ -> }
+        val pool = Executors.newFixedThreadPool(3)
+
+        fun localOnlyText(text: String): Transferable =
+            object : Transferable {
+                private val flavors = arrayOf(DataFlavor.stringFlavor, LocalOnlyFlavor)
+
+                override fun getTransferDataFlavors(): Array<DataFlavor> = flavors
+
+                override fun isDataFlavorSupported(flavor: DataFlavor): Boolean =
+                    flavor == DataFlavor.stringFlavor || flavor == LocalOnlyFlavor
+
+                override fun getTransferData(flavor: DataFlavor): Any =
+                    when (flavor) {
+                        DataFlavor.stringFlavor -> text
+                        LocalOnlyFlavor -> true
+                        else -> throw UnsupportedFlavorException(flavor)
+                    }
+            }
+
+        try {
+            val writer =
+                pool.submit {
+                    started.countDown()
+                    started.await(5, TimeUnit.SECONDS)
+                    try {
+                        repeat(writeCount) { i ->
+                            systemClipboard.setContents(localOnlyText("concurrent-$i"), owner)
+                        }
+                    } catch (t: Throwable) {
+                        failure.compareAndSet(null, t)
+                    } finally {
+                        done.set(true)
+                    }
+                }
+
+            val readers =
+                List(2) {
+                    pool.submit {
+                        started.countDown()
+                        started.await(5, TimeUnit.SECONDS)
+                        var prevCount = initialCount
+                        try {
+                            do {
+                                val count = MacAppUtils.getPasteboardChangeCount()
+                                assertTrue(
+                                    count >= prevCount,
+                                    "Expected monotonic changeCount, got $count after $prevCount",
+                                )
+                                prevCount = count
+                                MacAppUtils.getPasteboardTypes(count)
+                                MacAppUtils.getPasteboardSourceAppInfo(count)
+                                readIterations.incrementAndGet()
+                            } while (!done.get())
+                        } catch (t: Throwable) {
+                            failure.compareAndSet(null, t)
+                        }
+                    }
+                }
+
+            writer.get(30, TimeUnit.SECONDS)
+            readers.forEach { it.get(30, TimeUnit.SECONDS) }
+            failure.get()?.let { throw it }
+
+            val finalCount = MacAppUtils.getPasteboardChangeCount()
+            assertTrue(
+                readIterations.get() > 0,
+                "Expected concurrent readers to execute at least one poll",
+            )
+            assertTrue(
+                finalCount >= initialCount + writeCount,
+                "Expected changeCount >= ${initialCount + writeCount}, got $finalCount",
+            )
+        } finally {
+            done.set(true)
+            pool.shutdownNow()
+            pool.awaitTermination(5, TimeUnit.SECONDS)
+            try {
+                systemClipboard.setContents(localOnlyText(""), null)
+            } catch (_: Exception) {
+            }
         }
     }
 }
