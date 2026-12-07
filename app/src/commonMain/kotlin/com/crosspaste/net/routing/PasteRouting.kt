@@ -2,6 +2,7 @@ package com.crosspaste.net.routing
 
 import com.crosspaste.app.AppControl
 import com.crosspaste.app.AppInfo
+import com.crosspaste.config.CommonConfigManager
 import com.crosspaste.dto.push.PushHeaders
 import com.crosspaste.dto.push.PushPrepareResponse
 import com.crosspaste.exception.PasteException
@@ -34,6 +35,7 @@ fun Routing.pasteRouting(
     pasteReleaseService: PasteReleaseService,
     pushSessionManager: PushSessionManager,
     syncRoutingApi: SyncRoutingApi,
+    configManager: CommonConfigManager? = null,
 ) {
     post("/sync/paste") {
         handleSyncPaste(
@@ -44,6 +46,7 @@ fun Routing.pasteRouting(
             pasteReleaseService,
             pushSessionManager,
             syncRoutingApi,
+            configManager,
         )
     }
 }
@@ -56,6 +59,7 @@ private suspend fun handleSyncPaste(
     pasteReleaseService: PasteReleaseService,
     pushSessionManager: PushSessionManager,
     syncRoutingApi: SyncRoutingApi,
+    configManager: CommonConfigManager? = null,
 ) {
     val appInstanceId = getAppInstanceId(call) ?: return
 
@@ -80,6 +84,18 @@ private suspend fun handleSyncPaste(
 
     val mode = call.request.headers[PushHeaders.SYNC_MODE]
     val pasteData = receiveRemotePasteData(call, appInstanceId) ?: return
+
+    if (configManager?.getCurrentConfig()?.receiveImageOnly == true && !pasteData.getType().isImage()) {
+        logger.debug {
+            "sync handler ($appInstanceId), dropping non-image paste (${pasteData.getTypeName()}) under receiveImageOnly"
+        }
+        if (mode == PushHeaders.SYNC_MODE_PUSH) {
+            failResponse(call, StandardErrorCode.PUSH_SESSION_REJECTED.toErrorCode())
+        } else {
+            successResponse(call)
+        }
+        return
+    }
 
     if (mode == PushHeaders.SYNC_MODE_PUSH) {
         handlePushPrepare(

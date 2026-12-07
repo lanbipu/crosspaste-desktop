@@ -263,5 +263,19 @@ class DesktopAppConfigTest {
             )
 
         assertEquals("", config.linuxRemoteDesktopRestoreToken)
+        assertFalse(config.receiveImageOnly)
+    }
+
+    @Test
+    fun `copy updates receiveImageOnly and additionalAdvertiseHosts`() {
+        val config: AppConfig = createDefaultConfig()
+        assertFalse(config.receiveImageOnly)
+        assertEquals("[]", config.additionalAdvertiseHosts)
+        val updated =
+            config
+                .copy("receiveImageOnly", true)
+                .copy("additionalAdvertiseHosts", """["192.168.10.10"]""")
+        assertTrue(updated.receiveImageOnly)
+        assertEquals("""["192.168.10.10"]""", updated.additionalAdvertiseHosts)
     }
 }

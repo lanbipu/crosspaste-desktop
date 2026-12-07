@@ -141,6 +141,7 @@ open class DefaultServerModule(
                     pasteReleaseService,
                     pushSessionManager,
                     syncRoutingApi,
+                    configManager,
                 )
                 pullRouting(
                     appControl,

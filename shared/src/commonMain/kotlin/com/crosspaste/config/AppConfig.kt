@@ -67,6 +67,16 @@ interface AppConfig {
     val enableAutoPullWriteClipboard: Boolean
         get() = false
 
+    // Receive-side filter: when true, drop non-image remote pastes before persisting
+    // or writing to the clipboard, returning a normal ACK so senders do not retry.
+    val receiveImageOnly: Boolean
+        get() = false
+
+    // JSON list of explicit external/NAT-forwarded IPv4 addresses allowed to be
+    // echoed by /sync/syncInfo when a peer dials this host through port forwarding.
+    val additionalAdvertiseHosts: String
+        get() = "[]"
+
     fun copy(
         key: String,
         value: Any,

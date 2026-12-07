@@ -280,6 +280,7 @@ fun desktopNetworkModule(
                 secureStore = get(),
                 userDataPathProvider = get(),
                 wsSessionManager = get(),
+                lazyConfigManager = lazy { get() },
             )
         }
         single<WsSessionManager> {

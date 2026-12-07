@@ -1,6 +1,7 @@
 package com.crosspaste.net.ws
 
 import com.crosspaste.app.AppControl
+import com.crosspaste.config.CommonConfigManager
 import com.crosspaste.db.paste.PasteDao
 import com.crosspaste.dto.pull.WsPullFileRequest
 import com.crosspaste.net.routing.SyncRoutingApi
@@ -35,6 +36,7 @@ class WsMessageHandler(
     private val secureStore: SecureStore,
     private val userDataPathProvider: UserDataPathProvider,
     private val wsSessionManager: WsSessionManager,
+    private val lazyConfigManager: Lazy<CommonConfigManager>? = null,
 ) {
     private val appControl: AppControl get() = lazyAppControl.value
     private val cacheManager: CacheManager get() = lazyCacheManager.value
@@ -147,6 +149,25 @@ class WsMessageHandler(
                                 }
                             }
                         }.bindAuthenticatedRemoteIdentity(appInstanceId)
+
+                if (lazyConfigManager?.value?.getCurrentConfig()?.receiveImageOnly == true &&
+                    !pasteData.getType().isImage()
+                ) {
+                    logger.debug {
+                        "WS paste_push from $appInstanceId: dropping non-image paste " +
+                            "(${pasteData.getTypeName()}) under receiveImageOnly"
+                    }
+                    envelope.requestId?.let { requestId ->
+                        wsSessionManager.send(
+                            appInstanceId,
+                            WsEnvelope(
+                                type = WsMessageType.PASTE_PUSH_ACK,
+                                requestId = requestId,
+                            ),
+                        )
+                    }
+                    return
+                }
 
                 val accepted =
                     pasteboardService.tryWriteRemotePasteboard(pasteData, envelope.relaySeen).getOrThrow()

@@ -3,6 +3,7 @@ package com.crosspaste.net.routing
 import com.crosspaste.app.AppInfo
 import com.crosspaste.app.AppTokenApi
 import com.crosspaste.config.CommonConfigManager
+import com.crosspaste.db.sync.HostInfo
 import com.crosspaste.dto.secure.KeyExchangeRequest
 import com.crosspaste.dto.secure.KeyExchangeResponse
 import com.crosspaste.dto.secure.PairingResponse
@@ -33,6 +34,7 @@ import com.crosspaste.utils.HEADER_APP_INSTANCE_ID
 import com.crosspaste.utils.HEADER_EXCHANGE_TIMESTAMP
 import com.crosspaste.utils.failResponse
 import com.crosspaste.utils.getAppInstanceId
+import com.crosspaste.utils.getJsonUtils
 import com.crosspaste.utils.successResponse
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.server.application.*
@@ -233,7 +235,23 @@ fun Routing.syncRouting(
 
     get("/sync/syncInfo") {
         val host = call.request.host()
-        val hostInfoList = networkInterfaceService.advertiseHostInfo(host)
+        val advertised = networkInterfaceService.advertiseHostInfo(host)
+        val hostInfoList =
+            if (advertised.isNotEmpty() || networkInterfaceService.getCurrentUseNetworkInterfaces().isEmpty()) {
+                advertised
+            } else {
+                val allowedExternal =
+                    runCatching {
+                        getJsonUtils().JSON.decodeFromString<List<String>>(
+                            configManager.getCurrentConfig().additionalAdvertiseHosts,
+                        )
+                    }.getOrDefault(emptyList())
+                if (host in allowedExternal) {
+                    listOf(HostInfo(networkPrefixLength = 32, hostAddress = host))
+                } else {
+                    emptyList()
+                }
+            }
         if (hostInfoList.isEmpty()) {
             logger.debug { "syncInfo request from $host matched no local network interfaces" }
         }

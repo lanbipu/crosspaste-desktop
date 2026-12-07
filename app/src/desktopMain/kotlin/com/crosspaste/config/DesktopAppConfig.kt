@@ -67,6 +67,8 @@ data class DesktopAppConfig(
     val enableClipboardRelay: Boolean = false,
     override val enableAutoPastePull: Boolean = true,
     override val enableAutoPullWriteClipboard: Boolean = false,
+    override val receiveImageOnly: Boolean = false,
+    override val additionalAdvertiseHosts: String = "[]",
     // Sync content type controls
     override val enableSyncText: Boolean = true,
     override val enableSyncUrl: Boolean = true,
@@ -188,6 +190,9 @@ data class DesktopAppConfig(
             enableAutoPastePull = if (key == "enableAutoPastePull") toBoolean(value) else enableAutoPastePull,
             enableAutoPullWriteClipboard =
                 if (key == "enableAutoPullWriteClipboard") toBoolean(value) else enableAutoPullWriteClipboard,
+            receiveImageOnly = if (key == "receiveImageOnly") toBoolean(value) else receiveImageOnly,
+            additionalAdvertiseHosts =
+                if (key == "additionalAdvertiseHosts") toString(value) else additionalAdvertiseHosts,
             ocrLanguage = if (key == "ocrLanguage") toString(value) else ocrLanguage,
             useManualProxy = if (key == "useManualProxy") toBoolean(value) else useManualProxy,
             proxyType = if (key == "proxyType") toString(value) else proxyType,

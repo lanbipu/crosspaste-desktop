@@ -41,6 +41,8 @@ data class TestAppConfig(
     override val enableRemoteShowPairingCode: Boolean = true,
     override val enableAutoPastePull: Boolean = true,
     override val enableAutoPullWriteClipboard: Boolean = false,
+    override val receiveImageOnly: Boolean = false,
+    override val additionalAdvertiseHosts: String = "[]",
 ) : AppConfig {
     override fun copy(
         key: String,
@@ -50,6 +52,8 @@ data class TestAppConfig(
             "enableRemoteShowPairingCode" -> copy(enableRemoteShowPairingCode = toBoolean(value))
             "enableAutoPastePull" -> copy(enableAutoPastePull = toBoolean(value))
             "enableAutoPullWriteClipboard" -> copy(enableAutoPullWriteClipboard = toBoolean(value))
+            "receiveImageOnly" -> copy(receiveImageOnly = toBoolean(value))
+            "additionalAdvertiseHosts" -> copy(additionalAdvertiseHosts = AppConfig.toString(value))
             else -> this
         }
 }

@@ -1,6 +1,8 @@
 package com.crosspaste.net.ws
 
 import com.crosspaste.app.AppControl
+import com.crosspaste.config.CommonConfigManager
+import com.crosspaste.config.TestAppConfig
 import com.crosspaste.db.paste.PasteDao
 import com.crosspaste.net.routing.SyncRoutingApi
 import com.crosspaste.paste.CacheManager
@@ -35,8 +37,13 @@ class WsMessageHandlerTest {
         allowReceive: Boolean = true,
         appReceiveEnabled: Boolean = true,
         writeResult: Result<Unit?> = Result.success(Unit),
+        receiveImageOnly: Boolean = false,
     ) {
         val appControl = mockk<AppControl>(relaxed = true)
+        val configManager =
+            mockk<CommonConfigManager> {
+                every { getCurrentConfig() } returns TestAppConfig(receiveImageOnly = receiveImageOnly)
+            }
         val pasteboardService = mockk<PasteboardService>(relaxed = true)
         val syncHandler = mockk<SyncHandler>()
         val syncRoutingApi = mockk<SyncRoutingApi>()
@@ -64,6 +71,7 @@ class WsMessageHandlerTest {
                     secureStore = mockk<SecureStore>(relaxed = true),
                     userDataPathProvider = mockk<UserDataPathProvider>(relaxed = true),
                     wsSessionManager = wsSessionManager,
+                    lazyConfigManager = lazyOf(configManager),
                 )
         }
     }
@@ -71,12 +79,13 @@ class WsMessageHandlerTest {
     private fun pastePush(
         bodyAppInstanceId: String = "spoofed-peer",
         requestId: String? = null,
+        pasteType: PasteType = PasteType.TEXT_TYPE,
     ): WsEnvelope {
         val body =
             PasteData(
                 appInstanceId = bodyAppInstanceId,
                 pasteCollection = PasteCollection(emptyList()),
-                pasteType = PasteType.TEXT_TYPE.type,
+                pasteType = pasteType.type,
                 size = 4,
                 hash = "hash",
             )
@@ -346,5 +355,38 @@ class WsMessageHandlerTest {
 
             assertEquals(listOf<String?>("p-1", "p-2"), handledRequestIds)
             coVerify(exactly = 0) { innerSession.send(any<io.ktor.websocket.Frame.Close>()) }
+        }
+
+    @Test
+    fun pastePush_receiveImageOnlyDropsNonImageWithAckAndAcceptsImage() =
+        runTest {
+            val authenticatedPeer = "authenticated-peer"
+            val fixture = Fixture(authenticatedPeer, receiveImageOnly = true)
+
+            fixture.handler.handleMessage(
+                authenticatedPeer,
+                pastePush(requestId = "req-text", pasteType = PasteType.TEXT_TYPE),
+            )
+            fixture.handler.handleMessage(
+                authenticatedPeer,
+                pastePush(requestId = "req-img", pasteType = PasteType.IMAGE_TYPE),
+            )
+
+            assertEquals(1, fixture.receivedPastes.size)
+            assertTrue(
+                fixture.receivedPastes
+                    .single()
+                    .getType()
+                    .isImage(),
+            )
+            assertEquals(
+                listOf(
+                    WsEnvelope(WsMessageType.PASTE_PUSH_ACK, requestId = "req-text"),
+                    WsEnvelope(WsMessageType.PASTE_PUSH_ACK, requestId = "req-img"),
+                ),
+                fixture.responses,
+            )
+            coVerify(exactly = 1) { fixture.pasteboardService.tryWriteRemotePasteboard(any(), any()) }
+            coVerify(exactly = 1) { fixture.appControl.completeReceiveOperation() }
         }
 }

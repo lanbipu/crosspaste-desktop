@@ -2,6 +2,8 @@ package com.crosspaste.net.routing
 
 import com.crosspaste.app.AppControl
 import com.crosspaste.app.AppInfo
+import com.crosspaste.config.CommonConfigManager
+import com.crosspaste.config.TestAppConfig
 import com.crosspaste.paste.PasteCollection
 import com.crosspaste.paste.PasteData
 import com.crosspaste.paste.PasteReleaseService
@@ -65,6 +67,7 @@ class PasteRoutingTest {
             mockk(relaxed = true) {
                 coEvery { isReceiveEnabled() } returns true
             },
+        configManager: CommonConfigManager? = null,
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) = testApplication {
         val syncHandler =
@@ -88,6 +91,7 @@ class PasteRoutingTest {
                     mockk<PasteReleaseService>(),
                     mockk<PushSessionManager>(),
                     syncRoutingApi,
+                    configManager,
                 )
             }
         }
@@ -97,12 +101,13 @@ class PasteRoutingTest {
     private suspend fun ApplicationTestBuilder.postSyncPaste(
         targetAppInstanceId: String?,
         relaySeen: String? = null,
+        pasteType: PasteType = PasteType.TEXT_TYPE,
     ) = client.post("/sync/paste") {
         header(HEADER_APP_INSTANCE_ID, "remote-peer")
         targetAppInstanceId?.let { header(HEADER_TARGET_APP_INSTANCE_ID, it) }
         relaySeen?.let { header(RelaySeen.HEADER, it) }
         contentType(ContentType.Application.Json)
-        setBody(jsonUtils.JSON.encodeToString(createPasteData(appInstanceId = "remote-peer")))
+        setBody(jsonUtils.JSON.encodeToString(createPasteData(appInstanceId = "remote-peer", pasteType = pasteType)))
     }
 
     @Test
@@ -177,11 +182,45 @@ class PasteRoutingTest {
         }
     }
 
-    private fun createPasteData(appInstanceId: String): PasteData =
+    @Test
+    fun `receiveImageOnly drops text and url pastes cleanly while accepting images`() {
+        val pasteboardService = mockk<PasteboardService>(relaxed = true)
+        val appControl =
+            mockk<AppControl>(relaxed = true) {
+                coEvery { isReceiveEnabled() } returns true
+            }
+        val configManager =
+            mockk<CommonConfigManager> {
+                every { getCurrentConfig() } returns TestAppConfig(receiveImageOnly = true)
+            }
+        coEvery { pasteboardService.tryWriteRemotePasteboard(any(), any()) } returns Result.success(Unit)
+
+        withPasteRouting(pasteboardService, appControl, configManager) {
+            val textResp = postSyncPaste(targetAppInstanceId = "local-instance", pasteType = PasteType.TEXT_TYPE)
+            val urlResp = postSyncPaste(targetAppInstanceId = "local-instance", pasteType = PasteType.URL_TYPE)
+            val imageResp = postSyncPaste(targetAppInstanceId = "local-instance", pasteType = PasteType.IMAGE_TYPE)
+
+            assertEquals(HttpStatusCode.OK, textResp.status)
+            assertEquals(HttpStatusCode.OK, urlResp.status)
+            assertEquals(HttpStatusCode.OK, imageResp.status)
+            coVerify(exactly = 1) {
+                pasteboardService.tryWriteRemotePasteboard(
+                    match { it.getType().isImage() },
+                    any(),
+                )
+            }
+            coVerify(exactly = 1) { appControl.completeReceiveOperation() }
+        }
+    }
+
+    private fun createPasteData(
+        appInstanceId: String,
+        pasteType: PasteType = PasteType.TEXT_TYPE,
+    ): PasteData =
         PasteData(
             appInstanceId = appInstanceId,
             pasteCollection = PasteCollection(emptyList()),
-            pasteType = PasteType.TEXT_TYPE.type,
+            pasteType = pasteType.type,
             size = 4,
             hash = "hash",
         )

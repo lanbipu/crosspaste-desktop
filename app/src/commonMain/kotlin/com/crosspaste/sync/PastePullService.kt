@@ -64,9 +64,12 @@ class PastePullService(
 
     private suspend fun writePulled(pastes: List<PasteData>) {
         if (pastes.isEmpty()) return
-        val writeClipboard = pasteboardService.configManager.getCurrentConfig().enableAutoPullWriteClipboard
+        val config = pasteboardService.configManager.getCurrentConfig()
+        val filtered = if (config.receiveImageOnly) pastes.filter { it.getType().isImage() } else pastes
+        if (filtered.isEmpty()) return
+        val writeClipboard = config.enableAutoPullWriteClipboard
         pasteboardService
-            .tryWriteRemotePasteboardList(pastes, writeClipboard)
+            .tryWriteRemotePasteboardList(filtered, writeClipboard)
             .onFailure { logger.warn(it) { "Stopped writing pulled pastes" } }
     }
 
