@@ -42,6 +42,7 @@ data class TestAppConfig(
     override val enableAutoPastePull: Boolean = true,
     override val enableAutoPullWriteClipboard: Boolean = false,
     override val receiveImageOnly: Boolean = false,
+    override val receiveImageAndFileOnly: Boolean = false,
     override val additionalAdvertiseHosts: String = "[]",
 ) : AppConfig {
     override fun copy(
@@ -53,6 +54,7 @@ data class TestAppConfig(
             "enableAutoPastePull" -> copy(enableAutoPastePull = toBoolean(value))
             "enableAutoPullWriteClipboard" -> copy(enableAutoPullWriteClipboard = toBoolean(value))
             "receiveImageOnly" -> copy(receiveImageOnly = toBoolean(value))
+            "receiveImageAndFileOnly" -> copy(receiveImageAndFileOnly = toBoolean(value))
             "additionalAdvertiseHosts" -> copy(additionalAdvertiseHosts = AppConfig.toString(value))
             else -> this
         }

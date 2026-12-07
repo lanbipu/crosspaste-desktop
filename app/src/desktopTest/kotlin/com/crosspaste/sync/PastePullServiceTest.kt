@@ -9,6 +9,7 @@ import com.crosspaste.net.clientapi.PullClientApi
 import com.crosspaste.net.clientapi.SuccessResult
 import com.crosspaste.net.clientapi.createFailureResult
 import com.crosspaste.paste.PasteData
+import com.crosspaste.paste.PasteType
 import com.crosspaste.paste.PasteboardService
 import com.crosspaste.utils.DateUtils.nowEpochMilliseconds
 import io.mockk.coEvery
@@ -225,5 +226,26 @@ class PastePullServiceTest {
             assertEquals(1, h.writes)
             assertEquals(setOf("peer", "second"), h.received.map { it.appInstanceId }.toSet())
             coVerify(exactly = 1) { h.board.tryWriteRemotePasteboardList(any(), true) }
+        }
+
+    @Test fun `receiveImageAndFileOnly filters pulled pastes to images and files`() =
+        runTest {
+            val h = Harness()
+            h.seed()
+            every { h.store.config.getCurrentConfig() } returns TestAppConfig(receiveImageAndFileOnly = true)
+            val textPaste = pullTestPaste(2).copy(pasteType = PasteType.TEXT_TYPE.type)
+            val filePaste = pullTestPaste(3).copy(pasteType = PasteType.FILE_TYPE.type)
+            val imagePaste = pullTestPaste(4).copy(pasteType = PasteType.IMAGE_TYPE.type)
+            h.rows = listOf(textPaste, filePaste, imagePaste)
+            var captured: List<PasteData> = emptyList()
+            coEvery { h.board.tryWriteRemotePasteboardList(any(), any()) } coAnswers {
+                captured = firstArg()
+                Result.success(Unit)
+            }
+
+            h.service.pullDevice("peer")
+
+            assertEquals(listOf(3L, 4L), captured.map { it.id })
+            assertEquals(listOf(PasteType.FILE_TYPE, PasteType.IMAGE_TYPE), captured.map { it.getType() })
         }
 }

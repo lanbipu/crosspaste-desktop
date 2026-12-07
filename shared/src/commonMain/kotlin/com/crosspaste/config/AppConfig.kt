@@ -1,5 +1,7 @@
 package com.crosspaste.config
 
+import com.crosspaste.paste.PasteType
+
 interface AppConfig {
     val language: String
     val font: String
@@ -71,6 +73,18 @@ interface AppConfig {
     // or writing to the clipboard, returning a normal ACK so senders do not retry.
     val receiveImageOnly: Boolean
         get() = false
+
+    // Receive-side filter: when true, allow IMAGE_TYPE and FILE_TYPE remote pastes
+    // while dropping text/URL/HTML/RTF/color before persisting or writing to the clipboard.
+    val receiveImageAndFileOnly: Boolean
+        get() = false
+
+    fun acceptsRemotePasteType(type: PasteType): Boolean =
+        when {
+            receiveImageAndFileOnly -> type.isImage() || type.isFile()
+            receiveImageOnly -> type.isImage()
+            else -> true
+        }
 
     // JSON list of explicit external/NAT-forwarded IPv4 addresses allowed to be
     // echoed by /sync/syncInfo when a peer dials this host through port forwarding.

@@ -213,6 +213,45 @@ class PasteRoutingTest {
         }
     }
 
+    @Test
+    fun `receiveImageAndFileOnly accepts image and file pastes while dropping text and url`() {
+        val pasteboardService = mockk<PasteboardService>(relaxed = true)
+        val appControl =
+            mockk<AppControl>(relaxed = true) {
+                coEvery { isReceiveEnabled() } returns true
+            }
+        val configManager =
+            mockk<CommonConfigManager> {
+                every { getCurrentConfig() } returns TestAppConfig(receiveImageAndFileOnly = true)
+            }
+        coEvery { pasteboardService.tryWriteRemotePasteboard(any(), any()) } returns Result.success(Unit)
+
+        withPasteRouting(pasteboardService, appControl, configManager) {
+            val textResp = postSyncPaste(targetAppInstanceId = "local-instance", pasteType = PasteType.TEXT_TYPE)
+            val urlResp = postSyncPaste(targetAppInstanceId = "local-instance", pasteType = PasteType.URL_TYPE)
+            val fileResp = postSyncPaste(targetAppInstanceId = "local-instance", pasteType = PasteType.FILE_TYPE)
+            val imageResp = postSyncPaste(targetAppInstanceId = "local-instance", pasteType = PasteType.IMAGE_TYPE)
+
+            assertEquals(HttpStatusCode.OK, textResp.status)
+            assertEquals(HttpStatusCode.OK, urlResp.status)
+            assertEquals(HttpStatusCode.OK, fileResp.status)
+            assertEquals(HttpStatusCode.OK, imageResp.status)
+            coVerify(exactly = 1) {
+                pasteboardService.tryWriteRemotePasteboard(
+                    match { it.getType().isFile() },
+                    any(),
+                )
+            }
+            coVerify(exactly = 1) {
+                pasteboardService.tryWriteRemotePasteboard(
+                    match { it.getType().isImage() },
+                    any(),
+                )
+            }
+            coVerify(exactly = 2) { appControl.completeReceiveOperation() }
+        }
+    }
+
     private fun createPasteData(
         appInstanceId: String,
         pasteType: PasteType = PasteType.TEXT_TYPE,

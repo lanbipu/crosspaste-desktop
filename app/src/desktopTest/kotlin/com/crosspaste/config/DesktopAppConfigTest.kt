@@ -1,5 +1,6 @@
 package com.crosspaste.config
 
+import com.crosspaste.paste.PasteType
 import com.crosspaste.utils.getJsonUtils
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -264,18 +265,32 @@ class DesktopAppConfigTest {
 
         assertEquals("", config.linuxRemoteDesktopRestoreToken)
         assertFalse(config.receiveImageOnly)
+        assertFalse(config.receiveImageAndFileOnly)
     }
 
     @Test
-    fun `copy updates receiveImageOnly and additionalAdvertiseHosts`() {
+    fun `copy updates receiveImageOnly, receiveImageAndFileOnly, and additionalAdvertiseHosts`() {
         val config: AppConfig = createDefaultConfig()
         assertFalse(config.receiveImageOnly)
+        assertFalse(config.receiveImageAndFileOnly)
         assertEquals("[]", config.additionalAdvertiseHosts)
-        val updated =
+        assertTrue(config.acceptsRemotePasteType(PasteType.TEXT_TYPE))
+
+        val imageOnly = config.copy("receiveImageOnly", true)
+        assertTrue(imageOnly.receiveImageOnly)
+        assertTrue(imageOnly.acceptsRemotePasteType(PasteType.IMAGE_TYPE))
+        assertFalse(imageOnly.acceptsRemotePasteType(PasteType.FILE_TYPE))
+        assertFalse(imageOnly.acceptsRemotePasteType(PasteType.TEXT_TYPE))
+
+        val imageAndFileOnly =
             config
-                .copy("receiveImageOnly", true)
+                .copy("receiveImageAndFileOnly", true)
                 .copy("additionalAdvertiseHosts", """["192.168.10.10"]""")
-        assertTrue(updated.receiveImageOnly)
-        assertEquals("""["192.168.10.10"]""", updated.additionalAdvertiseHosts)
+        assertTrue(imageAndFileOnly.receiveImageAndFileOnly)
+        assertTrue(imageAndFileOnly.acceptsRemotePasteType(PasteType.IMAGE_TYPE))
+        assertTrue(imageAndFileOnly.acceptsRemotePasteType(PasteType.FILE_TYPE))
+        assertFalse(imageAndFileOnly.acceptsRemotePasteType(PasteType.TEXT_TYPE))
+        assertFalse(imageAndFileOnly.acceptsRemotePasteType(PasteType.URL_TYPE))
+        assertEquals("""["192.168.10.10"]""", imageAndFileOnly.additionalAdvertiseHosts)
     }
 }

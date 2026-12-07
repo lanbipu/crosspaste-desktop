@@ -38,11 +38,16 @@ class WsMessageHandlerTest {
         appReceiveEnabled: Boolean = true,
         writeResult: Result<Unit?> = Result.success(Unit),
         receiveImageOnly: Boolean = false,
+        receiveImageAndFileOnly: Boolean = false,
     ) {
         val appControl = mockk<AppControl>(relaxed = true)
         val configManager =
             mockk<CommonConfigManager> {
-                every { getCurrentConfig() } returns TestAppConfig(receiveImageOnly = receiveImageOnly)
+                every { getCurrentConfig() } returns
+                    TestAppConfig(
+                        receiveImageOnly = receiveImageOnly,
+                        receiveImageAndFileOnly = receiveImageAndFileOnly,
+                    )
             }
         val pasteboardService = mockk<PasteboardService>(relaxed = true)
         val syncHandler = mockk<SyncHandler>()
@@ -388,5 +393,40 @@ class WsMessageHandlerTest {
             )
             coVerify(exactly = 1) { fixture.pasteboardService.tryWriteRemotePasteboard(any(), any()) }
             coVerify(exactly = 1) { fixture.appControl.completeReceiveOperation() }
+        }
+
+    @Test
+    fun pastePush_receiveImageAndFileOnlyAcceptsImageAndFileAndDropsTextWithAck() =
+        runTest {
+            val authenticatedPeer = "authenticated-peer"
+            val fixture = Fixture(authenticatedPeer, receiveImageAndFileOnly = true)
+
+            fixture.handler.handleMessage(
+                authenticatedPeer,
+                pastePush(requestId = "req-text", pasteType = PasteType.TEXT_TYPE),
+            )
+            fixture.handler.handleMessage(
+                authenticatedPeer,
+                pastePush(requestId = "req-file", pasteType = PasteType.FILE_TYPE),
+            )
+            fixture.handler.handleMessage(
+                authenticatedPeer,
+                pastePush(requestId = "req-img", pasteType = PasteType.IMAGE_TYPE),
+            )
+
+            assertEquals(
+                listOf(PasteType.FILE_TYPE, PasteType.IMAGE_TYPE),
+                fixture.receivedPastes.map { it.getType() },
+            )
+            assertEquals(
+                listOf(
+                    WsEnvelope(WsMessageType.PASTE_PUSH_ACK, requestId = "req-text"),
+                    WsEnvelope(WsMessageType.PASTE_PUSH_ACK, requestId = "req-file"),
+                    WsEnvelope(WsMessageType.PASTE_PUSH_ACK, requestId = "req-img"),
+                ),
+                fixture.responses,
+            )
+            coVerify(exactly = 2) { fixture.pasteboardService.tryWriteRemotePasteboard(any(), any()) }
+            coVerify(exactly = 2) { fixture.appControl.completeReceiveOperation() }
         }
 }

@@ -85,9 +85,10 @@ private suspend fun handleSyncPaste(
     val mode = call.request.headers[PushHeaders.SYNC_MODE]
     val pasteData = receiveRemotePasteData(call, appInstanceId) ?: return
 
-    if (configManager?.getCurrentConfig()?.receiveImageOnly == true && !pasteData.getType().isImage()) {
+    val config = configManager?.getCurrentConfig()
+    if (config != null && !config.acceptsRemotePasteType(pasteData.getType())) {
         logger.debug {
-            "sync handler ($appInstanceId), dropping non-image paste (${pasteData.getTypeName()}) under receiveImageOnly"
+            "sync handler ($appInstanceId), dropping remote paste (${pasteData.getTypeName()}) under receive filter"
         }
         if (mode == PushHeaders.SYNC_MODE_PUSH) {
             failResponse(call, StandardErrorCode.PUSH_SESSION_REJECTED.toErrorCode())

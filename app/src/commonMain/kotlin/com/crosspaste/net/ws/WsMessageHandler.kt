@@ -150,12 +150,11 @@ class WsMessageHandler(
                             }
                         }.bindAuthenticatedRemoteIdentity(appInstanceId)
 
-                if (lazyConfigManager?.value?.getCurrentConfig()?.receiveImageOnly == true &&
-                    !pasteData.getType().isImage()
-                ) {
+                val config = lazyConfigManager?.value?.getCurrentConfig()
+                if (config != null && !config.acceptsRemotePasteType(pasteData.getType())) {
                     logger.debug {
-                        "WS paste_push from $appInstanceId: dropping non-image paste " +
-                            "(${pasteData.getTypeName()}) under receiveImageOnly"
+                        "WS paste_push from $appInstanceId: dropping remote paste " +
+                            "(${pasteData.getTypeName()}) under receive filter"
                     }
                     envelope.requestId?.let { requestId ->
                         wsSessionManager.send(
