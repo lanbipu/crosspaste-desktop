@@ -228,7 +228,7 @@ class PastePullServiceTest {
             coVerify(exactly = 1) { h.board.tryWriteRemotePasteboardList(any(), true) }
         }
 
-    @Test fun `receiveImageAndFileOnly filters pulled pastes to images and files`() =
+    @Test fun `receiveImageAndFileOnly filters pulled pastes and settles dropped cursor entries`() =
         runTest {
             val h = Harness()
             h.seed()
@@ -236,10 +236,14 @@ class PastePullServiceTest {
             val textPaste = pullTestPaste(2).copy(pasteType = PasteType.TEXT_TYPE.type)
             val filePaste = pullTestPaste(3).copy(pasteType = PasteType.FILE_TYPE.type)
             val imagePaste = pullTestPaste(4).copy(pasteType = PasteType.IMAGE_TYPE.type)
-            h.rows = listOf(textPaste, filePaste, imagePaste)
+            val trailingText = pullTestPaste(5).copy(pasteType = PasteType.TEXT_TYPE.type)
+            h.rows = listOf(textPaste, filePaste, imagePaste, trailingText)
             var captured: List<PasteData> = emptyList()
             coEvery { h.board.tryWriteRemotePasteboardList(any(), any()) } coAnswers {
                 captured = firstArg()
+                for (paste in captured) {
+                    h.cursor.settle(paste.appInstanceId, paste.id)
+                }
                 Result.success(Unit)
             }
 
@@ -247,5 +251,35 @@ class PastePullServiceTest {
 
             assertEquals(listOf(3L, 4L), captured.map { it.id })
             assertEquals(listOf(PasteType.FILE_TYPE, PasteType.IMAGE_TYPE), captured.map { it.getType() })
+            assertTrue(
+                h.store.dao
+                    .getPendingPasteReceives("peer")
+                    .isEmpty(),
+            )
+            assertEquals(5L, h.cursor.getRemoteId("peer"))
+            assertEquals(5L, h.cursor.getQueryAfterId("peer"))
+        }
+
+    @Test fun `all-dropped pull batch clears pending reservations and advances cursor`() =
+        runTest {
+            val h = Harness()
+            h.seed()
+            every { h.store.config.getCurrentConfig() } returns TestAppConfig(receiveImageAndFileOnly = true)
+            h.rows =
+                listOf(
+                    pullTestPaste(2).copy(pasteType = PasteType.TEXT_TYPE.type),
+                    pullTestPaste(3).copy(pasteType = PasteType.URL_TYPE.type),
+                )
+
+            h.service.pullDevice("peer")
+
+            coVerify(exactly = 0) { h.board.tryWriteRemotePasteboardList(any(), any()) }
+            assertTrue(
+                h.store.dao
+                    .getPendingPasteReceives("peer")
+                    .isEmpty(),
+            )
+            assertEquals(3L, h.cursor.getRemoteId("peer"))
+            assertEquals(3L, h.cursor.getQueryAfterId("peer"))
         }
 }

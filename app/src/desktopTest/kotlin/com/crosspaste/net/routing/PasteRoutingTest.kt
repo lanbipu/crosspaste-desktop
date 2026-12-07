@@ -4,12 +4,16 @@ import com.crosspaste.app.AppControl
 import com.crosspaste.app.AppInfo
 import com.crosspaste.config.CommonConfigManager
 import com.crosspaste.config.TestAppConfig
+import com.crosspaste.dto.push.PushHeaders
 import com.crosspaste.paste.PasteCollection
 import com.crosspaste.paste.PasteData
 import com.crosspaste.paste.PasteReleaseService
 import com.crosspaste.paste.PasteType
 import com.crosspaste.paste.PasteboardService
+import com.crosspaste.paste.PushPrepareResult
+import com.crosspaste.sync.PushSession
 import com.crosspaste.sync.PushSessionManager
+import com.crosspaste.sync.PushSessionReservation
 import com.crosspaste.sync.RelaySeen
 import com.crosspaste.sync.SyncHandler
 import com.crosspaste.sync.SyncTestFixtures.createConnectedSyncRuntimeInfo
@@ -68,6 +72,8 @@ class PasteRoutingTest {
                 coEvery { isReceiveEnabled() } returns true
             },
         configManager: CommonConfigManager? = null,
+        pasteReleaseService: PasteReleaseService = mockk<PasteReleaseService>(),
+        pushSessionManager: PushSessionManager = mockk<PushSessionManager>(),
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) = testApplication {
         val syncHandler =
@@ -88,8 +94,8 @@ class PasteRoutingTest {
                     appControl,
                     localAppInfo,
                     pasteboardService,
-                    mockk<PasteReleaseService>(),
-                    mockk<PushSessionManager>(),
+                    pasteReleaseService,
+                    pushSessionManager,
                     syncRoutingApi,
                     configManager,
                 )
@@ -102,10 +108,12 @@ class PasteRoutingTest {
         targetAppInstanceId: String?,
         relaySeen: String? = null,
         pasteType: PasteType = PasteType.TEXT_TYPE,
+        syncMode: String? = null,
     ) = client.post("/sync/paste") {
         header(HEADER_APP_INSTANCE_ID, "remote-peer")
         targetAppInstanceId?.let { header(HEADER_TARGET_APP_INSTANCE_ID, it) }
         relaySeen?.let { header(RelaySeen.HEADER, it) }
+        syncMode?.let { header(PushHeaders.SYNC_MODE, it) }
         contentType(ContentType.Application.Json)
         setBody(jsonUtils.JSON.encodeToString(createPasteData(appInstanceId = "remote-peer", pasteType = pasteType)))
     }
@@ -249,6 +257,70 @@ class PasteRoutingTest {
                 )
             }
             coVerify(exactly = 2) { appControl.completeReceiveOperation() }
+        }
+    }
+
+    @Test
+    fun `push mode rejects file under receiveImageOnly and accepts file under receiveImageAndFileOnly`() {
+        val pasteboardService = mockk<PasteboardService>(relaxed = true)
+        val pasteReleaseService = mockk<PasteReleaseService>(relaxed = true)
+        val pushSessionManager = mockk<PushSessionManager>(relaxed = true)
+        val reservation = mockk<PushSessionReservation>(relaxed = true)
+        val session =
+            mockk<PushSession>(relaxed = true) {
+                every { token } returns "tok-1"
+            }
+        val prepared =
+            PushPrepareResult(
+                pasteId = 42L,
+                filesIndex = mockk(relaxed = true),
+                needIcon = false,
+                chunkSize = 1024L,
+            )
+        every { pushSessionManager.tryReserve() } returns reservation
+        coEvery { pasteReleaseService.releaseRemotePasteDataForPush(any()) } returns prepared
+        every { pushSessionManager.create(any(), any(), any(), any(), any()) } returns session
+
+        val imageOnlyConfig =
+            mockk<CommonConfigManager> {
+                every { getCurrentConfig() } returns TestAppConfig(receiveImageOnly = true)
+            }
+        withPasteRouting(
+            pasteboardService,
+            configManager = imageOnlyConfig,
+            pasteReleaseService = pasteReleaseService,
+            pushSessionManager = pushSessionManager,
+        ) {
+            val resp =
+                postSyncPaste(
+                    targetAppInstanceId = "local-instance",
+                    pasteType = PasteType.FILE_TYPE,
+                    syncMode = PushHeaders.SYNC_MODE_PUSH,
+                )
+            assertEquals(HttpStatusCode.BadRequest, resp.status)
+            coVerify(exactly = 0) { pasteReleaseService.releaseRemotePasteDataForPush(any()) }
+        }
+
+        val imageAndFileConfig =
+            mockk<CommonConfigManager> {
+                every { getCurrentConfig() } returns TestAppConfig(receiveImageAndFileOnly = true)
+            }
+        withPasteRouting(
+            pasteboardService,
+            configManager = imageAndFileConfig,
+            pasteReleaseService = pasteReleaseService,
+            pushSessionManager = pushSessionManager,
+        ) {
+            val resp =
+                postSyncPaste(
+                    targetAppInstanceId = "local-instance",
+                    pasteType = PasteType.FILE_TYPE,
+                    syncMode = PushHeaders.SYNC_MODE_PUSH,
+                )
+            assertEquals(HttpStatusCode.OK, resp.status)
+            coVerify(exactly = 1) {
+                pasteReleaseService.releaseRemotePasteDataForPush(match { it.getType().isFile() })
+            }
         }
     }
 

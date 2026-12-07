@@ -71,18 +71,20 @@ interface AppConfig {
 
     // Receive-side filter: when true, drop non-image remote pastes before persisting
     // or writing to the clipboard, returning a normal ACK so senders do not retry.
+    // Takes precedence over receiveImageAndFileOnly if both are set (fail-closed).
     val receiveImageOnly: Boolean
         get() = false
 
-    // Receive-side filter: when true, allow IMAGE_TYPE and FILE_TYPE remote pastes
-    // while dropping text/URL/HTML/RTF/color before persisting or writing to the clipboard.
+    // Receive-side filter: when true (and receiveImageOnly is false), allow IMAGE_TYPE
+    // and FILE_TYPE remote pastes while dropping text/URL/HTML/RTF/color before
+    // persisting or writing to the clipboard.
     val receiveImageAndFileOnly: Boolean
         get() = false
 
     fun acceptsRemotePasteType(type: PasteType): Boolean =
         when {
-            receiveImageAndFileOnly -> type.isImage() || type.isFile()
             receiveImageOnly -> type.isImage()
+            receiveImageAndFileOnly -> type.isImage() || type.isFile()
             else -> true
         }
 

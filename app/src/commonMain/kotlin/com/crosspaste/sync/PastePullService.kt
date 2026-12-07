@@ -65,11 +65,16 @@ class PastePullService(
     private suspend fun writePulled(pastes: List<PasteData>) {
         if (pastes.isEmpty()) return
         val config = pasteboardService.configManager.getCurrentConfig()
-        val filtered = pastes.filter { config.acceptsRemotePasteType(it.getType()) }
-        if (filtered.isEmpty()) return
+        val (accepted, dropped) = pastes.partition { config.acceptsRemotePasteType(it.getType()) }
+        // Settle deliberately dropped items so their reservations do not stay stuck
+        // in PastePendingReceiveEntity and pin the remote pull cursor indefinitely.
+        for (paste in dropped) {
+            pastePullCursorManager.settle(paste.appInstanceId, paste.id)
+        }
+        if (accepted.isEmpty()) return
         val writeClipboard = config.enableAutoPullWriteClipboard
         pasteboardService
-            .tryWriteRemotePasteboardList(filtered, writeClipboard)
+            .tryWriteRemotePasteboardList(accepted, writeClipboard)
             .onFailure { logger.warn(it) { "Stopped writing pulled pastes" } }
     }
 

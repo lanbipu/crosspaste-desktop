@@ -292,5 +292,10 @@ class DesktopAppConfigTest {
         assertFalse(imageAndFileOnly.acceptsRemotePasteType(PasteType.TEXT_TYPE))
         assertFalse(imageAndFileOnly.acceptsRemotePasteType(PasteType.URL_TYPE))
         assertEquals("""["192.168.10.10"]""", imageAndFileOnly.additionalAdvertiseHosts)
+
+        val bothSet = imageAndFileOnly.copy("receiveImageOnly", true)
+        assertTrue(bothSet.acceptsRemotePasteType(PasteType.IMAGE_TYPE))
+        assertFalse(bothSet.acceptsRemotePasteType(PasteType.FILE_TYPE))
+        assertFalse(bothSet.acceptsRemotePasteType(PasteType.TEXT_TYPE))
     }
 }
