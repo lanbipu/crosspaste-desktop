@@ -19,6 +19,8 @@ data class DesktopAppConfig(
     val searchWindowHeight: Int = 328,
     // macOS only: show the app icon in the Dock while the main window is open
     val showDockIcon: Boolean = true,
+    // macOS only: show the app icon in the top menu bar
+    val showMenuBarIcon: Boolean = true,
     override val port: Int = 13129,
     override val enableEncryptSync: Boolean = false,
     override val enableExpirationCleanup: Boolean = true,
@@ -108,6 +110,7 @@ data class DesktopAppConfig(
             isDarkTheme = if (key == "isDarkTheme") toBoolean(value) else isDarkTheme,
             searchWindowHeight = if (key == "searchWindowHeight") toInt(value) else searchWindowHeight,
             showDockIcon = if (key == "showDockIcon") toBoolean(value) else showDockIcon,
+            showMenuBarIcon = if (key == "showMenuBarIcon") toBoolean(value) else showMenuBarIcon,
             port = if (key == "port") toInt(value) else port,
             enableEncryptSync = if (key == "enableEncryptSync") toBoolean(value) else enableEncryptSync,
             enableExpirationCleanup =

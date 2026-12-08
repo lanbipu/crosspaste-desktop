@@ -25,6 +25,7 @@ class DesktopAppConfigTest {
         assertFalse(config.isDarkTheme)
         assertEquals(328, config.searchWindowHeight)
         assertTrue(config.showDockIcon)
+        assertTrue(config.showMenuBarIcon)
         assertTrue(config.showInstallCliPrompt)
         assertFalse(config.showPastePanelButton)
         assertEquals("normal", config.pastePanelButtonSize)
@@ -91,6 +92,13 @@ class DesktopAppConfigTest {
     }
 
     @Test
+    fun `copy with boolean key updates showMenuBarIcon`() {
+        val config = createDefaultConfig()
+        val updated = config.copy("showMenuBarIcon", false)
+        assertFalse(updated.showMenuBarIcon)
+    }
+
+    @Test
     fun `copy with boolean key updates showInstallCliPrompt`() {
         val config = createDefaultConfig()
         val updated = config.copy("showInstallCliPrompt", false)
@@ -133,6 +141,17 @@ class DesktopAppConfigTest {
             )
 
         assertTrue(config.showDockIcon)
+    }
+
+    @Test
+    fun `legacy config without showMenuBarIcon uses default`() {
+        val config =
+            getJsonUtils().JSON.decodeFromString(
+                DesktopAppConfig.serializer(),
+                """{"language":"zh"}""",
+            )
+
+        assertTrue(config.showMenuBarIcon)
     }
 
     @Test

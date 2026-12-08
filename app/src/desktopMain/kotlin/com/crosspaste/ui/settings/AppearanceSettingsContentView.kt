@@ -28,6 +28,7 @@ import com.composables.icons.materialsymbols.rounded.Dock
 import com.composables.icons.materialsymbols.rounded.Height
 import com.composables.icons.materialsymbols.rounded.Photo_size_select_small
 import com.composables.icons.materialsymbols.rounded.Smart_button
+import com.composables.icons.materialsymbols.rounded.Toolbar
 import com.crosspaste.app.DesktopAppSize
 import com.crosspaste.app.DesktopAppSize.Companion.MAX_SEARCH_WINDOW_HEIGHT
 import com.crosspaste.app.DesktopAppSize.Companion.MIN_SEARCH_WINDOW_HEIGHT
@@ -193,6 +194,24 @@ fun AppearanceSettingsContentView() {
                         checked = config.showDockIcon,
                         onCheckedChange = { showDockIcon ->
                             configManager.updateConfig("showDockIcon", showDockIcon)
+                        },
+                    )
+                }
+            }
+
+            item {
+                SectionHeader("menu_bar", topPadding = medium)
+            }
+
+            item {
+                SettingSectionCard {
+                    SettingListSwitchItem(
+                        title = "show_menu_bar_icon",
+                        subtitle = "show_menu_bar_icon_description",
+                        icon = IconData(MaterialSymbols.Rounded.Toolbar, themeExt.blueIconColor),
+                        checked = config.showMenuBarIcon,
+                        onCheckedChange = { showMenuBarIcon ->
+                            configManager.updateConfig("showMenuBarIcon", showMenuBarIcon)
                         },
                     )
                 }

@@ -13,9 +13,19 @@ import com.crosspaste.app.WindowTrigger
 import com.crosspaste.i18n.GlobalCopywriter
 import com.crosspaste.platform.macos.MacAppUtils
 import com.crosspaste.ui.base.MenuHelper
+import com.crosspaste.utils.GlobalCoroutineScope.mainCoroutineDispatcher
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import java.awt.Desktop
+import java.awt.desktop.AppReopenedListener
+
+internal fun handleMacAppReopen(
+    hideSearchWindow: () -> Unit,
+    showMainWindow: () -> Unit,
+) {
+    hideSearchWindow()
+    showMainWindow()
+}
 
 /**
  * Configures the macOS application menu ("CrossPaste" menu at index 0 of the screen menu bar).
@@ -28,6 +38,7 @@ import java.awt.Desktop
  */
 @Composable
 fun MacApplicationMenu() {
+    val appWindowManager = koinInject<DesktopAppWindowManager>()
     val copywriter = koinInject<GlobalCopywriter>()
     val menuHelper = koinInject<MenuHelper>()
 
@@ -35,15 +46,31 @@ fun MacApplicationMenu() {
     // it opens the JVM's own about panel (titled "java"), so route it to our About
     // page instead, and retitle it from the same i18n key the Help menu uses so it
     // follows the in-app language rather than the system locale.
+    // Also listen for macOS reopen events (Spotlight / Applications / Dock) so users
+    // who hide the menu bar icon can always bring back the main window by opening the app.
     DisposableEffect(Unit) {
         val desktop = Desktop.getDesktop()
         if (desktop.isSupported(Desktop.Action.APP_ABOUT)) {
             desktop.setAboutHandler { menuHelper.about.action() }
         }
+        val reopenListener =
+            if (desktop.isSupported(Desktop.Action.APP_EVENT_REOPENED)) {
+                AppReopenedListener {
+                    mainCoroutineDispatcher.launch {
+                        handleMacAppReopen(
+                            hideSearchWindow = { appWindowManager.hideSearchWindow() },
+                            showMainWindow = { appWindowManager.showMainWindow(WindowTrigger.SYSTEM) },
+                        )
+                    }
+                }.also { desktop.addAppEventListener(it) }
+            } else {
+                null
+            }
         onDispose {
             if (desktop.isSupported(Desktop.Action.APP_ABOUT)) {
                 desktop.setAboutHandler(null)
             }
+            reopenListener?.let { desktop.removeAppEventListener(it) }
         }
     }
 

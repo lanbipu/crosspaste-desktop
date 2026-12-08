@@ -37,6 +37,12 @@ internal fun handleFirstLaunch(
     }
 }
 
+internal fun shouldShowTray(
+    exiting: Boolean,
+    isMacos: Boolean,
+    showMenuBarIcon: Boolean,
+): Boolean = !exiting && (!isMacos || showMenuBarIcon)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun ApplicationScope.CrossPasteWindows(exiting: Boolean) {
@@ -54,18 +60,28 @@ fun ApplicationScope.CrossPasteWindows(exiting: Boolean) {
             null
         }
 
-    if (!exiting && isMacos) {
-        MacApplicationMenu()
-    }
-
-    if (!exiting && windowIcon != null) {
-        TrayView(windowIcon)
-    }
-
     val appLaunch = koinInject<DesktopAppLaunch>()
     val appLaunchState = koinInject<AppLaunchState>()
     val appWindowManager = koinInject<DesktopAppWindowManager>()
     val configManager = koinInject<DesktopConfigManager>()
+
+    val showMenuBarIcon by remember(configManager) {
+        configManager.config.map { it.showMenuBarIcon }.distinctUntilChanged()
+    }.collectAsState(initial = configManager.getCurrentConfig().showMenuBarIcon)
+
+    if (!exiting && isMacos) {
+        MacApplicationMenu()
+    }
+
+    if (windowIcon != null &&
+        shouldShowTray(
+            exiting = exiting,
+            isMacos = isMacos,
+            showMenuBarIcon = showMenuBarIcon,
+        )
+    ) {
+        TrayView(windowIcon)
+    }
 
     LaunchedEffect(Unit) {
         configManager.config
