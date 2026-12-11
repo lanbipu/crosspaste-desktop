@@ -189,12 +189,16 @@ fun SearchBarChip(
                 .hoverable(interactionSource)
                 .then(
                     if (onClick != null) {
-                        Modifier.clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                        // nonFocusable reaches the first focus target below it: it must sit before
+                        // the clickable, and must be absent without one, or it would land on the
+                        // chip's content instead (the name field of a chip being edited)
+                        Modifier
+                            .nonFocusable()
+                            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
                     } else {
                         Modifier
                     },
-                ).nonFocusable()
-                .padding(horizontal = tiny),
+                ).padding(horizontal = tiny),
         horizontalArrangement = Arrangement.spacedBy(tiny2X),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
