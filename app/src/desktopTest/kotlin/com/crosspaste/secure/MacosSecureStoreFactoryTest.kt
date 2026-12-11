@@ -5,6 +5,8 @@ import com.crosspaste.app.AppInfo
 import com.crosspaste.db.secure.MemorySecureIO
 import com.crosspaste.path.FakeAppPathProvider
 import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
@@ -13,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
+@DisabledOnOs(OS.WINDOWS, disabledReason = "the key file is created with POSIX owner-only permissions")
 class MacosSecureStoreFactoryTest {
 
     private val serializer = SecureKeyPairSerializer()

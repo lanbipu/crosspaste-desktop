@@ -11,6 +11,8 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import okio.Path
 import okio.Path.Companion.toOkioPath
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
@@ -21,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@DisabledOnOs(OS.WINDOWS, disabledReason = "asserts POSIX paths inside the LaunchAgent plist")
 class MacAppStartUpServiceTest {
     @TempDir
     lateinit var tempDir: File
