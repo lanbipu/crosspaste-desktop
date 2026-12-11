@@ -21,6 +21,7 @@ This checkout is a personal fork: `origin` = lanbipu/crosspaste-desktop, `upstre
 - Single test: `./gradlew test --tests "ClassName.testMethodName"`
 - Format / check: `./gradlew ktlintFormat` / `./gradlew ktlintCheck` — always run `ktlintFormat` before compiling; its edits are purely stylistic, don't review them.
 - Build PRODUCTION and install into `/Applications` on this Mac: `scripts/install-local-macos.sh` (`--skip-build`, `--no-launch`). Official releases are packaged by Conveyor instead.
+- Same on a Windows PC, into `%LOCALAPPDATA%\Programs\CrossPaste`: `powershell -ExecutionPolicy Bypass -File scripts\install-local-windows.ps1` (`-SkipBuild`, `-NoLaunch`).
 
 Environment notes:
 - JBR is downloaded to `app/jbr/` on first build. Compose packaging rejects Homebrew JDKs — run Gradle on that JBR.
