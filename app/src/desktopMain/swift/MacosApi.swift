@@ -54,10 +54,35 @@ public func getPasteboardTypes(expectedChangeCount: Int) -> UnsafePointer<CChar>
     return UnsafePointer<CChar>(strdup(joined))
 }
 
+// Reads raw bytes for the requested NSPasteboard type while verifying that
+// the pasteboard changeCount matches expectedChangeCount both before and
+// after reading. Returns a malloc'd buffer (caller frees via free) and writes
+// its byte length to outLength, or returns nil when unavailable.
+@_cdecl("getPasteboardData")
+public func getPasteboardData(
+    expectedChangeCount: Int32,
+    typeName: UnsafePointer<CChar>,
+    outLength: UnsafeMutablePointer<Int32>
+) -> UnsafeMutableRawPointer? {
+    outLength.pointee = 0
+    let pasteboard = NSPasteboard.general
+    let expected = Int(expectedChangeCount)
+    guard pasteboard.changeCount == expected else { return nil }
+    let pbType = NSPasteboard.PasteboardType(String(cString: typeName))
+    guard let data = pasteboard.data(forType: pbType) else { return nil }
+    guard pasteboard.changeCount == expected else { return nil }
+    guard !data.isEmpty, data.count <= Int(Int32.max) else { return nil }
+    guard let buffer = malloc(data.count) else { return nil }
+    data.copyBytes(to: buffer.assumingMemoryBound(to: UInt8.self), count: data.count)
+    outLength.pointee = Int32(data.count)
+    return buffer
+}
+
 // MARK: - Lazy file pasteboard support (NSPasteboardItemDataProvider)
 
 private var provideDataCallCount: Int32 = 0
 private var activeProviders: [LazyFilePasteboardProvider] = []
+private let pasteboardWriteLock = NSLock()
 
 class LazyFilePasteboardProvider: NSObject, NSPasteboardItemDataProvider {
     private let pathProvider: () -> String?
@@ -88,6 +113,9 @@ public func writeFilesToPasteboard(
 
     return onMainThread {
         let pasteboard = NSPasteboard.general
+        pasteboardWriteLock.lock()
+        defer { pasteboardWriteLock.unlock() }
+
         pasteboard.clearContents()
 
         activeProviders.removeAll()
@@ -117,6 +145,53 @@ public func writeFilesToPasteboard(
         let success = pasteboard.writeObjects(items)
         return success ? pasteboard.changeCount : -1
     }
+}
+
+// Writes file paths directly via NSPasteboard.clearContents() + writeObjects(_:)
+// so each file is a clean NSPasteboardItem with public.file-url on item[0..n-1].
+// Avoids OpenJDK/JBR CClipboard's declareTypes + writeObjects mix, which leaves
+// an empty legacy item[0] (without public.file-url) and a declared-but-empty
+// text/uri-list type ahead of the actual file URL item.
+@_cdecl("writeFilePathsToPasteboard")
+public func writeFilePathsToPasteboard(
+    paths: UnsafePointer<UnsafePointer<CChar>?>?,
+    count: Int32,
+    plainText: UnsafePointer<CChar>?
+) -> Int {
+    guard let paths = paths, count > 0 else { return -1 }
+
+    let crosspasteType = NSPasteboard.PasteboardType("com.crosspaste")
+    let text = plainText.map { String(cString: $0) }
+
+    var items: [NSPasteboardItem] = []
+    items.reserveCapacity(Int(count))
+
+    for i in 0..<Int(count) {
+        guard let cPath = paths[i] else { continue }
+        let path = String(cString: cPath)
+        guard !path.isEmpty else { continue }
+
+        let url = URL(fileURLWithPath: path)
+        let item = NSPasteboardItem()
+        item.setString(url.absoluteString, forType: .fileURL)
+        if items.isEmpty, let text = text {
+            item.setString(text, forType: .string)
+        }
+        item.setData(Data(), forType: crosspasteType)
+        items.append(item)
+    }
+
+    guard !items.isEmpty else { return -1 }
+
+    let pasteboard = NSPasteboard.general
+    pasteboardWriteLock.lock()
+    defer { pasteboardWriteLock.unlock() }
+
+    pasteboard.clearContents()
+    activeProviders.removeAll()
+
+    let success = pasteboard.writeObjects(items)
+    return success ? pasteboard.changeCount : -1
 }
 
 @_cdecl("getProvideDataCallCount")

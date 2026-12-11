@@ -1,3 +1,26 @@
+# [2.3.2] - 2026-12-04
+
+## 🔒 Pairing security & VPN connectivity
+Retired v2 pairing, rejected tokens without an open session, rate-limited QR pairing, and enforced encrypted pulls when encryption is on. VPN/cross-subnet sync now learns peer addresses, re-entering an IP reconnects immediately, and WebSocket reconnect/retry is steadier.
+
+## 🖥️ macOS, Windows & Linux fixes
+macOS screenshots preserve full HiDPI resolution (Display P3 and EXIF), and file pastes write natively. Windows fixes multi-monitor/HiDPI detection, focus contention, and Win11 blur. Linux migrates the tray backend, fixing KDE Plasma left-click issues.
+
+## 📋 Clipboard conflict protection
+Recognizes RustDesk and macOS Xcode sync to stop loops and match RustDesk in Source Exclusions. Adds a one-time Universal Clipboard overlap hint, hides the floating button in full-screen apps, and improves Windows activation.
+
+## 🔔 Notifications & background alerts
+Added a persistent **Notifications** panel, plus macOS Notification Center and Windows tray alerts for errors and warnings while hidden.
+
+## 🤖 MCP improvements
+MCP agents can read the latest item directly, get images and file paths, and use Streamable HTTP.
+
+## 🧩 Chrome extension local-only mode
+Retired LAN sync and pairing during Cloud Clipboard work; it stays a standalone local clipboard manager.
+
+## ✨ Device icons & runtime updates
+Distinct iPhone, iPad, and iPhone Duo icons, plus UI framework and runtime updates for Windows, macOS, and Wayland.
+
 # [2.3.1] - 2026-10-28
 
 ## 📋 Floating paste button fixes

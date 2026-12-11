@@ -4,6 +4,7 @@ import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.ptr.IntByReference
 
 interface MacosApi : Library {
 
@@ -11,11 +12,23 @@ interface MacosApi : Library {
 
     fun getPasteboardTypes(expectedChangeCount: Int): Pointer?
 
+    fun getPasteboardData(
+        expectedChangeCount: Int,
+        typeName: String,
+        outLength: IntByReference,
+    ): Pointer?
+
     fun getPasteboardSourceAppInfo(expectedChangeCount: Int): Pointer?
 
     fun writeFilesToPasteboard(
         count: Int,
         resolver: FileResolverCallback,
+    ): Int
+
+    fun writeFilePathsToPasteboard(
+        paths: Array<String>,
+        count: Int,
+        plainText: String?,
     ): Int
 
     fun getProvideDataCallCount(): Int
@@ -172,6 +185,18 @@ interface MacosApi : Library {
             val pointer = ptr ?: return null
             return try {
                 pointer.getString(0)
+            } finally {
+                Native.free(Pointer.nativeValue(pointer))
+            }
+        }
+
+        fun getByteArray(
+            ptr: Pointer?,
+            length: Int,
+        ): ByteArray? {
+            val pointer = ptr ?: return null
+            return try {
+                if (length <= 0) null else pointer.getByteArray(0, length)
             } finally {
                 Native.free(Pointer.nativeValue(pointer))
             }

@@ -396,7 +396,7 @@ internal fun MacSearchWindowWarmthEffect(
         val prewarmer = getPrewarmer() ?: return
         val resting =
             appWindowManager.appSize
-                .getSearchWindowState(false)
+                .getSearchWindowState()
                 .restingBounds()
                 ?: return
         val bounds =
