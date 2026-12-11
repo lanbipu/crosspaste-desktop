@@ -42,6 +42,13 @@ class WindowsZipUpdaterTest {
     }
 
     @Test
+    fun `a local build in a writable directory stays off the portable zip self-update channel`() {
+        assertEquals(WindowsUpdateChannel.UNSUPPORTED, WindowsZipUpdater.selectWritableDirChannel("true"))
+        assertEquals(WindowsUpdateChannel.PORTABLE_ZIP, WindowsZipUpdater.selectWritableDirChannel(null))
+        assertEquals(WindowsUpdateChannel.PORTABLE_ZIP, WindowsZipUpdater.selectWritableDirChannel("false"))
+    }
+
+    @Test
     fun `treats localhost and loopback addresses as loopback`() {
         assertTrue(WindowsZipUpdater.isLoopbackHost("http://localhost:8077"))
         assertTrue(WindowsZipUpdater.isLoopbackHost("http://127.0.0.1:8077"))

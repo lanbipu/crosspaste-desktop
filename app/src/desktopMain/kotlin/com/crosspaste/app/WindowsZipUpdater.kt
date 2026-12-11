@@ -187,7 +187,7 @@ class WindowsZipUpdater(
             !platform.isWindows() -> WindowsUpdateChannel.UNSUPPORTED
             appLaunchState.installFrom == MICROSOFT_STORE -> WindowsUpdateChannel.STORE
             conveyorCanSelfUpdate() -> WindowsUpdateChannel.CONVEYOR_INSTALLER
-            isInstallDirWritable() -> WindowsUpdateChannel.PORTABLE_ZIP
+            isInstallDirWritable() -> selectWritableDirChannel(System.getProperty(LOCAL_BUILD_PROPERTY))
             else -> WindowsUpdateChannel.UNSUPPORTED
         }
 
@@ -709,6 +709,17 @@ class WindowsZipUpdater(
 
         /** Records the release whose verified, extracted files sit in `update/staging`. */
         const val READY_MARKER: String = "ready.properties"
+
+        /**
+         * Set to `true` by `scripts/install-local-windows.ps1`. A build from this fork laid
+         * out like the portable zip would otherwise self-update to the upstream release and
+         * silently drop the fork's changes.
+         */
+        const val LOCAL_BUILD_PROPERTY: String = "crosspaste.localBuild"
+
+        /** Local builds leave updating to a rebuild; they never take the portable-zip channel. */
+        internal fun selectWritableDirChannel(localBuild: String?): WindowsUpdateChannel =
+            if (localBuild == "true") WindowsUpdateChannel.UNSUPPORTED else WindowsUpdateChannel.PORTABLE_ZIP
 
         /**
          * Lets QA point the updater at a test release source (serving
