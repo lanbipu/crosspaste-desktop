@@ -65,12 +65,16 @@ public func getPasteboardData(
     outLength: UnsafeMutablePointer<Int32>
 ) -> UnsafeMutableRawPointer? {
     outLength.pointee = 0
-    let pasteboard = NSPasteboard.general
     let expected = Int(expectedChangeCount)
-    guard pasteboard.changeCount == expected else { return nil }
     let pbType = NSPasteboard.PasteboardType(String(cString: typeName))
-    guard let data = pasteboard.data(forType: pbType) else { return nil }
-    guard pasteboard.changeCount == expected else { return nil }
+    let pasteboardData: Data? = onMainThread {
+        let pasteboard = NSPasteboard.general
+        guard pasteboard.changeCount == expected else { return nil }
+        guard let data = pasteboard.data(forType: pbType) else { return nil }
+        guard pasteboard.changeCount == expected else { return nil }
+        return data
+    }
+    guard let data = pasteboardData else { return nil }
     guard !data.isEmpty, data.count <= Int(Int32.max) else { return nil }
     guard let buffer = malloc(data.count) else { return nil }
     data.copyBytes(to: buffer.assumingMemoryBound(to: UInt8.self), count: data.count)
@@ -163,35 +167,37 @@ public func writeFilePathsToPasteboard(
     let crosspasteType = NSPasteboard.PasteboardType("com.crosspaste")
     let text = plainText.map { String(cString: $0) }
 
-    var items: [NSPasteboardItem] = []
-    items.reserveCapacity(Int(count))
+    return onMainThread {
+        var items: [NSPasteboardItem] = []
+        items.reserveCapacity(Int(count))
 
-    for i in 0..<Int(count) {
-        guard let cPath = paths[i] else { continue }
-        let path = String(cString: cPath)
-        guard !path.isEmpty else { continue }
+        for i in 0..<Int(count) {
+            guard let cPath = paths[i] else { continue }
+            let path = String(cString: cPath)
+            guard !path.isEmpty else { continue }
 
-        let url = URL(fileURLWithPath: path)
-        let item = NSPasteboardItem()
-        item.setString(url.absoluteString, forType: .fileURL)
-        if items.isEmpty, let text = text {
-            item.setString(text, forType: .string)
+            let url = URL(fileURLWithPath: path)
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .fileURL)
+            if items.isEmpty, let text = text {
+                item.setString(text, forType: .string)
+            }
+            item.setData(Data(), forType: crosspasteType)
+            items.append(item)
         }
-        item.setData(Data(), forType: crosspasteType)
-        items.append(item)
+
+        guard !items.isEmpty else { return -1 }
+
+        let pasteboard = NSPasteboard.general
+        pasteboardWriteLock.lock()
+        defer { pasteboardWriteLock.unlock() }
+
+        pasteboard.clearContents()
+        activeProviders.removeAll()
+
+        let success = pasteboard.writeObjects(items)
+        return success ? pasteboard.changeCount : -1
     }
-
-    guard !items.isEmpty else { return -1 }
-
-    let pasteboard = NSPasteboard.general
-    pasteboardWriteLock.lock()
-    defer { pasteboardWriteLock.unlock() }
-
-    pasteboard.clearContents()
-    activeProviders.removeAll()
-
-    let success = pasteboard.writeObjects(items)
-    return success ? pasteboard.changeCount : -1
 }
 
 // Writes a secret received from a paired device. The concealed type makes clipboard
