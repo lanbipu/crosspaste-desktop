@@ -34,7 +34,9 @@ Reuse the last app:createDistributable output.
 
 .NOTES
 Environment:
-  INSTALL_DIR       install location (default %LOCALAPPDATA%\Programs\CrossPaste)
+  INSTALL_DIR       the app's own folder, replaced on every install (default
+                    %LOCALAPPDATA%\Programs\CrossPaste); an existing folder must be empty or
+                    hold a CrossPaste install
   CROSSPASTE_PROXY  host:port for Gradle/curl, or "none" (default: HTTPS_PROXY, then the
                     Windows system proxy)
   GRADLE_RETRIES    Gradle attempts on network errors (default 5)
@@ -64,6 +66,17 @@ function Stop-Install([string]$Message) {
     Write-Host "ERROR: $Message" -ForegroundColor Red
     exit 1
 }
+
+# The install deletes $InstallDir first. A folder the caller named may hold anything (on macOS
+# INSTALL_DIR is the parent folder), so only ever replace an empty one or an earlier install.
+function Assert-ReplaceableInstallDir {
+    if (-not $env:INSTALL_DIR -or -not (Test-Path -LiteralPath $InstallDir)) { return }
+    if (Test-Path -LiteralPath (Join-Path $InstallDir 'bin\crosspaste.exe') -PathType Leaf) { return }
+    if ((Test-Path -LiteralPath $InstallDir -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $InstallDir -Force).Count -eq 0) { return }
+    Stop-Install "INSTALL_DIR '$InstallDir' is not empty and holds no CrossPaste install; it would be deleted. Use a folder of its own, e.g. '$(Join-Path $InstallDir 'CrossPaste')'"
+}
+Assert-ReplaceableInstallDir
 
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { Stop-Install "unsupported architecture $env:PROCESSOR_ARCHITECTURE" }
 
@@ -234,7 +247,8 @@ try {
     }
 
     Write-Step "Installing to $InstallDir"
-    if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
+    Assert-ReplaceableInstallDir
+    if (Test-Path -LiteralPath $InstallDir) { Remove-Item -Recurse -Force -LiteralPath $InstallDir }
     Copy-Tree $Stage $InstallDir
 } finally {
     if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
