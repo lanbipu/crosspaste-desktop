@@ -38,6 +38,8 @@ class MacosSecureStoreFactory(
             if (file.exists()) {
                 logger.info { "Found secureKeyPair encrypt file" }
                 val bytes = file.readBytes()
+                // Throws when the key exists but cannot be read: keep the file then, the
+                // key pair in it is what the paired devices trust
                 val password = secretKeyStore.read()
                 password?.let {
                     logger.info { "Found secret key" }
@@ -61,7 +63,14 @@ class MacosSecureStoreFactory(
             logger.info { "Generate secureKeyPair" }
             val secureKeyPair = CryptographyUtils.generateSecureKeyPair()
             val data = secureKeyPairSerializer.encodeSecureKeyPair(secureKeyPair)
-            val password = secretKeyStore.read()
+            val password =
+                try {
+                    secretKeyStore.read()
+                } catch (e: SecretKeyUnavailableException) {
+                    // Nothing is encrypted with the old key any more, so replacing it loses nothing
+                    logger.warn(e) { "Stored secret key is unreadable, replacing it" }
+                    null
+                }
 
             val secretKey =
                 password?.let {

@@ -2,18 +2,34 @@ package com.crosspaste.secure
 
 import com.crosspaste.app.AppFileType
 import com.crosspaste.path.AppPathProvider
+import com.crosspaste.platform.macos.KeychainReadException
 import com.crosspaste.platform.macos.MacosKeychainHelper
 import io.github.oshai.kotlinlogging.KotlinLogging
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 
 /**
+ * The key may still exist but could not be read, e.g. because keychain access was denied.
+ * Nothing encrypted with it may be thrown away.
+ */
+class SecretKeyUnavailableException(
+    message: String,
+    cause: Throwable,
+) : Exception(message, cause)
+
+/**
  * Holds the AES key that encrypts `secure.data` on macOS.
  */
 interface MacosSecretKeyStore {
 
+    /**
+     * Returns null only when no key is stored.
+     *
+     * @throws SecretKeyUnavailableException when a key may be stored but could not be read.
+     */
     fun read(): String?
 
     fun write(secretKey: String): Boolean
@@ -58,7 +74,17 @@ class KeychainSecretKeyStore(
     private val account: String,
 ) : MacosSecretKeyStore {
 
-    override fun read(): String? = MacosKeychainHelper.getPassword(service, account)
+    override fun read(): String? =
+        try {
+            MacosKeychainHelper.getPassword(service, account)
+        } catch (e: KeychainReadException) {
+            throw SecretKeyUnavailableException(
+                "CrossPaste could not read its encryption key from the macOS keychain. " +
+                    "Your paired devices were kept. " +
+                    "Start CrossPaste again, unlock the keychain if asked, and allow access.",
+                e,
+            )
+        }
 
     override fun write(secretKey: String): Boolean = MacosKeychainHelper.setPassword(service, account, secretKey)
 }
@@ -107,15 +133,18 @@ class FileSecretKeyStore(
         }.isSuccess
 
     private fun readFile(): String? =
-        runCatching {
+        try {
             if (Files.isRegularFile(path)) {
                 Files.readString(path).trim().ifEmpty { null }
             } else {
                 null
             }
-        }.onFailure { e ->
-            logger.error(e) { "Failed to read secret key from $path" }
-        }.getOrNull()
+        } catch (e: IOException) {
+            throw SecretKeyUnavailableException(
+                "CrossPaste could not read its encryption key from $path. Your paired devices were kept.",
+                e,
+            )
+        }
 
     companion object {
         private val OWNER_ONLY = PosixFilePermissions.fromString("rw-------")

@@ -1,13 +1,24 @@
 package com.crosspaste.bootstrap
 
+import com.crosspaste.secure.SecretKeyUnavailableException
 import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StartupFailureTest {
+
+    @Test
+    fun `an unreadable secret key is explained to the user, however deep it is wrapped`() {
+        val unreadable = SecretKeyUnavailableException("allow keychain access", IOException("denied"))
+        val wrapped = IllegalStateException("could not create SecureStore", RuntimeException(unreadable))
+
+        assertEquals("allow keychain access", StartupFailure.userMessage(wrapped))
+        assertNull(StartupFailure.userMessage(IllegalStateException("port in use")))
+    }
 
     @Test
     fun `writeLog creates the log dir and appends each failure with its stack trace`() {

@@ -7,11 +7,13 @@ import com.crosspaste.path.FakeAppPathProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
@@ -41,11 +43,13 @@ class MacosSecureStoreFactoryTest {
     private class FakeKeychain(
         var key: String? = null,
     ) : MacosSecretKeyStore {
+        var unreadable = false
         var reads = 0
         var writes = 0
 
         override fun read(): String? {
             reads++
+            if (unreadable) throw SecretKeyUnavailableException("denied", IOException())
             return key
         }
 
@@ -96,6 +100,46 @@ class MacosSecureStoreFactoryTest {
 
         assertContentEquals(keychainStore.encoded(), afterMigration.encoded())
         assertEquals(0, unreachableKeychain.reads)
+    }
+
+    @Test
+    fun `denied keychain access keeps the key pair for the next start`() {
+        val keychain = FakeKeychain()
+        val original = createStore(keychain)
+        val stores = listOf(keychain, FileSecretKeyStore(keyFile, keychain))
+
+        keychain.unreadable = true
+        stores.forEach { store ->
+            assertFailsWith<SecretKeyUnavailableException> { createStore(store) }
+        }
+
+        keychain.unreadable = false
+        stores.forEach { store ->
+            assertContentEquals(original.encoded(), createStore(store).encoded())
+        }
+        assertEquals(1, keychain.writes)
+    }
+
+    @Test
+    fun `an unreadable key file is not mistaken for a missing key`() {
+        val keychain = FakeKeychain()
+        val original = createStore(FileSecretKeyStore(keyFile, keychain))
+
+        Files.setPosixFilePermissions(keyFile, emptySet())
+        assertFailsWith<SecretKeyUnavailableException> { createStore(FileSecretKeyStore(keyFile, keychain)) }
+
+        Files.setPosixFilePermissions(keyFile, PosixFilePermissions.fromString("rw-------"))
+        assertContentEquals(original.encoded(), createStore(FileSecretKeyStore(keyFile, keychain)).encoded())
+    }
+
+    @Test
+    fun `an unreadable key is replaced when there is no key pair to lose`() {
+        val keychain = FakeKeychain(key = "stale").apply { unreadable = true }
+
+        val first = createStore(keychain)
+
+        keychain.unreadable = false
+        assertContentEquals(first.encoded(), createStore(keychain).encoded())
     }
 
     @Test

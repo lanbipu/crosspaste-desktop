@@ -245,8 +245,14 @@ public func resetProvideDataCallCount() {
     onMainThread { provideDataCallCount = 0 }
 }
 
+// outStatus receives the OSStatus, so the caller can tell a missing item
+// (errSecItemNotFound) from one it was not allowed to read.
 @_cdecl("getPassword")
-public func getPassword(service: UnsafePointer<CChar>, account: UnsafePointer<CChar>) -> UnsafePointer<CChar>? {
+public func getPassword(
+    service: UnsafePointer<CChar>,
+    account: UnsafePointer<CChar>,
+    outStatus: UnsafeMutablePointer<Int32>
+) -> UnsafePointer<CChar>? {
     let serviceString = String(cString: service)
     let accountString = String(cString: account)
 
@@ -260,6 +266,7 @@ public func getPassword(service: UnsafePointer<CChar>, account: UnsafePointer<CC
 
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
+    outStatus.pointee = status
 
     guard status == errSecSuccess else { return nil }
 

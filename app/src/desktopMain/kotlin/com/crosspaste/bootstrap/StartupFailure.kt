@@ -1,5 +1,6 @@
 package com.crosspaste.bootstrap
 
+import com.crosspaste.secure.SecretKeyUnavailableException
 import java.awt.GraphicsEnvironment
 import java.io.File
 import java.io.PrintWriter
@@ -31,6 +32,7 @@ object StartupFailure {
                 JOptionPane.showMessageDialog(
                     null,
                     "CrossPaste failed to start.\n" +
+                        (userMessage(error)?.let { "$it\n" } ?: "") +
                         (logFile?.let { "Details were written to:\n${it.absolutePath}" } ?: (error.message ?: "")),
                     "CrossPaste",
                     JOptionPane.ERROR_MESSAGE,
@@ -39,6 +41,13 @@ object StartupFailure {
         }
         exitProcess(1)
     }
+
+    /** What the user can do about [error], null when only the log helps. */
+    fun userMessage(error: Throwable): String? =
+        generateSequence(error) { it.cause }
+            .filterIsInstance<SecretKeyUnavailableException>()
+            .firstOrNull()
+            ?.message
 
     /** Appends [error] to the failure log in [logDir]; null if even that fails. */
     fun writeLog(

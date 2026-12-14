@@ -45,6 +45,7 @@ interface MacosApi : Library {
     fun getPassword(
         service: String,
         account: String,
+        outStatus: IntByReference,
     ): Pointer?
 
     fun setPassword(
