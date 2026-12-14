@@ -45,7 +45,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.More_horiz
 import com.composables.icons.materialsymbols.rounded.Search
@@ -263,7 +262,7 @@ fun SideSearchInputView() {
                 searchBaseParams.pasteTypeList.isNotEmpty()
         // The type filter only shows inside the opened field; the key map steps over it otherwise
         SideEffect { pasteSelectionViewModel.updateTypeFilterVisible(searchExpanded) }
-        val searchFieldWidth by animateDpAsState(if (searchExpanded) searchFieldExpandedWidth else zero)
+        val searchFieldWidth by animateDpAsState(if (searchExpanded) appSizeValue.sideSearchFieldWidth else zero)
         val searchFill by animateColorAsState(
             if (searchExpanded) SearchBarStyle.activeFill else Color.Transparent,
         )
@@ -418,6 +417,3 @@ fun SideSearchInputView() {
         }
     }
 }
-
-// Room for a typical query plus the type filter glyph, like Paste's opened search field
-private val searchFieldExpandedWidth = 220.dp

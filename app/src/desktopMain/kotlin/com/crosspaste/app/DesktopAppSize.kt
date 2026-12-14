@@ -19,6 +19,7 @@ import com.crosspaste.ui.DesktopDisplayScale.toWindowUnits
 import com.crosspaste.ui.theme.AppUISize.huge
 import com.crosspaste.ui.theme.AppUISize.medium
 import com.crosspaste.ui.theme.AppUISize.small3X
+import com.crosspaste.ui.theme.AppUISize.xLarge
 import com.crosspaste.ui.theme.AppUISize.xxLarge
 import com.crosspaste.utils.GlobalCoroutineScope.ioCoroutineDispatcher
 import com.crosspaste.utils.contains
@@ -130,7 +131,9 @@ class DesktopAppSize(
                     .dp
             val sideSearchTopBarHeight: Dp = 64.dp
             // Gap between cards and below the card row
-            val sideSearchPaddingSize: Dp = 24.dp
+            val sideSearchPaddingSize: Dp = xLarge
+            // Room for a typical query plus the type filter glyph, like Paste's opened search field
+            val sideSearchFieldWidth: Dp = 220.dp
 
             // --- Paste Panel ---
             val pastePanelSize = DpSize(300.dp, 420.dp)
@@ -178,6 +181,7 @@ class DesktopAppSize(
                 sidePasteSize = sidePasteSize,
                 sideSearchTopBarHeight = sideSearchTopBarHeight,
                 sideSearchPaddingSize = sideSearchPaddingSize,
+                sideSearchFieldWidth = sideSearchFieldWidth,
                 sideSearchWindowHeight = sideSearchWindowHeight,
                 sideTitleHeight = sideTitleHeight,
                 // Paste panel
@@ -404,6 +408,7 @@ class DesktopAppSizeValue(
     val sidePasteSize: DpSize,
     val sideSearchTopBarHeight: Dp,
     val sideSearchPaddingSize: Dp,
+    val sideSearchFieldWidth: Dp,
     val sideSearchWindowHeight: Dp,
     val sideTitleHeight: Dp,
     val pastePanelSize: DpSize,

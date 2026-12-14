@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -59,9 +60,22 @@ class EditableTagChipTest {
 
     @Test
     fun `clicking a tag chip filters without taking focus from the focused field`() {
+        assertClickKeepsFocus { modifier, onClick ->
+            tagScope.TagChip(modifier = modifier, isSelected = false, onEdit = onClick, onSelect = {})
+        }
+    }
+
+    @Test
+    fun `clicking the add button leaves focus on the tag name being typed`() {
+        assertClickKeepsFocus { modifier, onClick ->
+            Box(modifier = modifier) { AddTagChip(isHighlighted = false, onClick = onClick) }
+        }
+    }
+
+    private fun assertClickKeepsFocus(chip: @Composable (modifier: Modifier, onClick: () -> Unit) -> Unit) {
         var outsideFieldFocused = false
         var chipCenter = Offset.Unspecified
-        var filterClicks = 0
+        var clicks = 0
 
         val scene =
             ImageComposeScene(width = 300, height = 120) {
@@ -78,12 +92,7 @@ class EditableTagChipTest {
                                     .onFocusChanged { outsideFieldFocused = it.isFocused },
                         )
                         LaunchedEffect(Unit) { outsideFocusRequester.requestFocus() }
-                        tagScope.TagChip(
-                            modifier = Modifier.onGloballyPositioned { chipCenter = it.boundsInRoot().center },
-                            isSelected = false,
-                            onEdit = { filterClicks++ },
-                            onSelect = {},
-                        )
+                        chip(Modifier.onGloballyPositioned { chipCenter = it.boundsInRoot().center }) { clicks++ }
                     }
                 }
             }
@@ -102,7 +111,7 @@ class EditableTagChipTest {
                 scene.close()
             }
 
-        assertEquals(1, filterClicks)
+        assertEquals(1, clicks)
         assertTrue(focusedAfterClick, "Clicking a chip must leave focus on the field that had it")
     }
 }

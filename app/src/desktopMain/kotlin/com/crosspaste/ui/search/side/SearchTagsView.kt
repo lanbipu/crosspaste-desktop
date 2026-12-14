@@ -296,7 +296,7 @@ private fun NewTagChip(
 }
 
 @Composable
-private fun AddTagChip(
+internal fun AddTagChip(
     isHighlighted: Boolean,
     onClick: () -> Unit,
 ) {
@@ -311,8 +311,8 @@ private fun AddTagChip(
                 .clip(SearchBarStyle.controlShape)
                 .background(if (isHovered) SearchBarStyle.hoverFill else Color.Transparent)
                 .hoverable(interactionSource)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .nonFocusable(),
+                .nonFocusable()
+                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

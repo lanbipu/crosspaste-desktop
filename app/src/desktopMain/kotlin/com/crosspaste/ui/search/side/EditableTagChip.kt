@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,8 +40,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.sp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Close
 import com.crosspaste.ui.base.nonFocusable
@@ -53,6 +50,7 @@ import com.crosspaste.ui.theme.AppUISize.small
 import com.crosspaste.ui.theme.AppUISize.small3X
 import com.crosspaste.ui.theme.AppUISize.tiny
 import com.crosspaste.ui.theme.AppUISize.tiny2X
+import com.crosspaste.ui.theme.DesktopAppUIFont
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -207,11 +205,9 @@ fun SearchBarChip(
 
 @Composable
 fun searchBarChipTextStyle(): TextStyle =
-    MaterialTheme.typography.bodyMedium.copy(
+    DesktopAppUIFont.sideSearchInputTextStyle.copy(
         color = SearchBarStyle.labelColor,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = TextUnit.Unspecified,
     )
 
 private fun tagAccent(tagColor: Long): Color = Color(tagColor.toInt())

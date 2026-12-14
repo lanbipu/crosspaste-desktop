@@ -4,7 +4,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.crosspaste.ui.theme.AppUISize
 
 /**
@@ -13,8 +12,8 @@ import com.crosspaste.ui.theme.AppUISize
  */
 object SearchBarStyle {
 
-    // Paste's chips measure 28pt; AppUISize has no 28dp step between xLarge and xxLarge
-    val controlHeight = 28.dp
+    // Paste's chips measure 28pt
+    val controlHeight = AppUISize.xLarge2X
 
     val controlShape = AppUISize.tiny2XRoundedCornerShape
 

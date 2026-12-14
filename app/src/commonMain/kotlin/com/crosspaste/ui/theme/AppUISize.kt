@@ -23,6 +23,7 @@ object AppUISize {
     val large = 18.dp
     val large2X = 20.dp
     val xLarge = 24.dp
+    val xLarge2X = 28.dp
     val xxLarge = 32.dp
     val xxxLarge = 36.dp
     val xxxxLarge = 48.dp

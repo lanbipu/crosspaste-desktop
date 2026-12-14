@@ -84,6 +84,10 @@ import org.koin.compose.koinInject
 import java.awt.event.KeyEvent.VK_1
 import java.awt.event.KeyEvent.VK_9
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+// Typing is debounced by 500 ms; the rest is ample time for the query itself
+private val RESULT_SWAP_TIMEOUT = 1.seconds
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -147,6 +151,13 @@ fun SidePasteboardContentView() {
     ) {
         if (searchWindowInfo.show) {
             animateItems = false
+            // Not every change brings a new result set (a filter can match the same items):
+            // live changes must animate again even then
+            val reenableAnimation =
+                launch {
+                    delay(RESULT_SWAP_TIMEOUT)
+                    animateItems = true
+                }
             try {
                 pasteSelectionViewModel.initSelectIndex()
                 searchListState.scrollToItem(0)
@@ -157,6 +168,7 @@ fun SidePasteboardContentView() {
                 // Let the new set lay out without animation before re-enabling it for live changes
                 withFrameNanos { }
             } finally {
+                reenableAnimation.cancel()
                 animateItems = true
             }
         }
