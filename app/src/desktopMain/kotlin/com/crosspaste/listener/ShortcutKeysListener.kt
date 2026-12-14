@@ -27,4 +27,10 @@ interface ShortcutKeysListener {
      * finished), or after [timeout] as a safety net.
      */
     fun beginPasteSuppression(timeout: Duration)
+
+    /**
+     * Forget which keys a shortcut withheld, so that a press CrossPaste is about to inject
+     * is not mistaken for a repeat of one the user still holds down.
+     */
+    fun stopWithholdingHeldKeys()
 }

@@ -3,6 +3,8 @@ package com.crosspaste.listener
 import com.crosspaste.app.DesktopAppWindowManager
 import com.crosspaste.app.WindowInfo
 import com.crosspaste.app.WindowTrigger
+import com.crosspaste.config.DesktopAppConfig
+import com.crosspaste.config.DesktopConfigManager
 import com.crosspaste.platform.Platform
 import com.crosspaste.ui.base.DragOutTracker
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent
@@ -10,6 +12,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import okio.Path.Companion.toOkioPath
 import java.nio.file.Files
@@ -17,6 +20,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 class ShortcutKeystrokeWithholdingTest {
 
@@ -33,11 +40,12 @@ class ShortcutKeystrokeWithholdingTest {
     private fun macListener(
         taken: (NativeKeyEvent) -> Boolean,
         withheld: MutableList<NativeKeyEvent>,
+        timeSource: TimeSource = TimeSource.Monotonic,
     ): DesktopShortcutKeysListener {
         val shortcutKeys = mockk<ShortcutKeys>()
         every { shortcutKeys.shortcutKeysCore } returns
             MutableStateFlow(ShortcutKeysCore({ taken(it as NativeKeyEvent) }, emptyMap()))
-        return DesktopShortcutKeysListener(macos, shortcutKeys) { withheld += it }
+        return DesktopShortcutKeysListener(macos, shortcutKeys, { withheld += it }, timeSource)
     }
 
     @Test
@@ -54,6 +62,59 @@ class ShortcutKeystrokeWithholdingTest {
         listener.nativeKeyReleased(release(NativeKeyEvent.VC_SHIFT))
 
         assertEquals(listOf(cDown, cUp), withheld)
+    }
+
+    private fun NativeKeyEvent.isCmdShiftC(): Boolean =
+        keyCode == NativeKeyEvent.VC_C && modifiers == (NativeKeyEvent.META_MASK or NativeKeyEvent.SHIFT_MASK)
+
+    @Test
+    fun `repeats of a withheld key stay withheld after its modifiers are released`() {
+        val withheld = mutableListOf<NativeKeyEvent>()
+        val time = TestTimeSource()
+        val listener = macListener({ it.isCmdShiftC() }, withheld, time)
+        val shortcut = press(NativeKeyEvent.VC_C, NativeKeyEvent.META_MASK or NativeKeyEvent.SHIFT_MASK)
+        val repeats = List(3) { press(NativeKeyEvent.VC_C) }
+        val up = release(NativeKeyEvent.VC_C)
+
+        listener.nativeKeyPressed(shortcut)
+        repeats.forEach {
+            time += 1_800.milliseconds
+            listener.nativeKeyPressed(it)
+        }
+        listener.nativeKeyReleased(up)
+
+        assertEquals(listOf(shortcut) + repeats + up, withheld)
+    }
+
+    @Test
+    fun `the next keystroke reaches the app when the withheld key's release went missing`() {
+        val withheld = mutableListOf<NativeKeyEvent>()
+        val time = TestTimeSource()
+        val listener = macListener({ it.isCmdShiftC() }, withheld, time)
+        val shortcut = press(NativeKeyEvent.VC_C, NativeKeyEvent.META_MASK or NativeKeyEvent.SHIFT_MASK)
+
+        listener.nativeKeyPressed(shortcut)
+        time += 3.seconds
+        listener.nativeKeyPressed(press(NativeKeyEvent.VC_C))
+        listener.nativeKeyReleased(release(NativeKeyEvent.VC_C))
+
+        assertEquals(listOf(shortcut), withheld)
+    }
+
+    @Test
+    fun `an injected press passes while the user still holds the withheld key`() {
+        val withheld = mutableListOf<NativeKeyEvent>()
+        var taken = true
+        val listener = macListener({ taken }, withheld)
+        val held = press(NativeKeyEvent.VC_ESCAPE)
+
+        listener.nativeKeyPressed(held)
+        taken = false
+        listener.stopWithholdingHeldKeys()
+        listener.nativeKeyPressed(press(NativeKeyEvent.VC_ESCAPE))
+        listener.nativeKeyReleased(release(NativeKeyEvent.VC_ESCAPE))
+
+        assertEquals(listOf(held), withheld)
     }
 
     @Test
@@ -128,11 +189,12 @@ class ShortcutKeystrokeWithholdingTest {
     private fun desktopAction(
         appWindowManager: DesktopAppWindowManager,
         dragOutTracker: DragOutTracker = DragOutTracker(),
+        configManager: DesktopConfigManager = mockk(relaxed = true),
     ) = DesktopShortKeysAction(
         appFileChooser = mockk(relaxed = true),
         appWindowManager = appWindowManager,
         lazyShortcutKeysListener = lazyOf(mockk(relaxed = true)),
-        configManager = mockk(relaxed = true),
+        configManager = configManager,
         currentPaste = mockk(relaxed = true),
         notificationManager = mockk(relaxed = true),
         pasteboardService = mockk(relaxed = true),
@@ -184,6 +246,17 @@ class ShortcutKeystrokeWithholdingTest {
         action.action(DesktopShortcutKeys.HIDE_WINDOW, press(NativeKeyEvent.VC_ESCAPE))
         coVerify(timeout = 2_000) { windowManager.sendEscapeToDragOut(any()) }
         coVerify(exactly = 0) { windowManager.dismissSearchWindow(any()) }
+    }
+
+    @Test
+    fun `the toggle encrypt shortcut changes the encrypted sync setting`() {
+        val config = mockk<DesktopAppConfig> { every { enableEncryptSync } returns true }
+        val configManager = mockk<DesktopConfigManager>(relaxed = true) { every { getCurrentConfig() } returns config }
+
+        desktopAction(windowManager(searchShown = false), configManager = configManager)
+            .action(DesktopShortcutKeys.TOGGLE_ENCRYPT, press(NativeKeyEvent.VC_E))
+
+        verify(timeout = 2_000) { configManager.updateConfig("enableEncryptSync", false) }
     }
 
     @Test

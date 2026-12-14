@@ -14,8 +14,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private val RELEASE_DELIVERY_DELAY = 50.milliseconds
+
+// Longer than the slowest key repeat macOS can be set to (1.8 s before the first repeat)
+private val MAX_KEY_REPEAT_GAP = 2.seconds
 
 class DesktopShortcutKeysListener(
     platform: Platform,
@@ -24,6 +30,7 @@ class DesktopShortcutKeysListener(
     // which is where withholding an event takes effect
     private val withholdEvent: ((NativeKeyEvent) -> Unit)? =
         if (platform.isMacos()) NativeEventWithholder::withhold else null,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : ShortcutKeysListener,
     NativeKeyListener {
 
@@ -51,8 +58,10 @@ class DesktopShortcutKeysListener(
     private val heldKeyCodes = MutableStateFlow<Set<Int>>(emptySet())
 
     // Keys whose press a shortcut withheld: their release is withheld too, so the
-    // focused app never sees half a keystroke
-    private val withheldKeyCodes = ConcurrentHashMap.newKeySet<Int>()
+    // focused app never sees half a keystroke. The mark is the key's last withheld press:
+    // a release can go missing (secure input, screen lock), and a press coming later than
+    // any key repeat would is then a new keystroke, which belongs to the app.
+    private val withheldKeyCodes = ConcurrentHashMap<Int, TimeMark>()
 
     /**
      * Suspends until no key is held down and the last release has had time to reach
@@ -90,6 +99,13 @@ class DesktopShortcutKeysListener(
         return true
     }
 
+    override fun stopWithholdingHeldKeys() {
+        withheldKeyCodes.clear()
+    }
+
+    private fun isRepeatOfWithheldKey(keyCode: Int): Boolean =
+        withheldKeyCodes[keyCode]?.let { it.elapsedNow() <= MAX_KEY_REPEAT_GAP } == true
+
     override fun nativeKeyPressed(nativeEvent: NativeKeyEvent) {
         val event = linuxSuperKeyState?.normalize(nativeEvent) ?: nativeEvent
         heldKeyCodes.update { it + event.keyCode }
@@ -103,12 +119,12 @@ class DesktopShortcutKeysListener(
                 shortcutKeys.shortcutKeysCore.value.eventConsumer
                     .accept(event)
             withholdEvent?.let { withhold ->
-                if (taken) {
-                    withheldKeyCodes += event.keyCode
+                // Not taken: a repeat of a withheld key that no longer completes a shortcut
+                if (taken || isRepeatOfWithheldKey(event.keyCode)) {
+                    withheldKeyCodes[event.keyCode] = timeSource.markNow()
                     withhold(nativeEvent)
-                } else if (event.keyCode in withheldKeyCodes) {
-                    // A repeat of a withheld key that no longer completes a shortcut
-                    withhold(nativeEvent)
+                } else {
+                    withheldKeyCodes.remove(event.keyCode)
                 }
             }
         } else {
@@ -133,7 +149,7 @@ class DesktopShortcutKeysListener(
     override fun nativeKeyReleased(nativeEvent: NativeKeyEvent) {
         val event = linuxSuperKeyState?.normalize(nativeEvent) ?: nativeEvent
         heldKeyCodes.update { it - event.keyCode }
-        if (withheldKeyCodes.remove(event.keyCode)) {
+        if (withheldKeyCodes.remove(event.keyCode) != null) {
             withholdEvent?.invoke(nativeEvent)
         }
         // The injected paste keystroke releasing marks the end of our own simulation:

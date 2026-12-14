@@ -267,6 +267,8 @@ class MacAppWindowManager(
             delay(DRAG_ESCAPE_POLL_INTERVAL)
         }
         delay(DRAG_ESCAPE_SETTLE_DELAY)
+        // The user may still hold the Esc that got here
+        lazyShortcutKeysListener.value.stopWithholdingHeldKeys()
         Robot().apply {
             keyPress(KeyEvent.VK_ESCAPE)
             keyRelease(KeyEvent.VK_ESCAPE)

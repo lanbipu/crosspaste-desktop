@@ -154,8 +154,8 @@ class DesktopShortKeysAction(
                     actionName = "EscapeDragOut",
                     actionLogMessage = "Send Esc to the drag out of CrossPaste",
                 ) {
-                    // The Esc press was withheld, and the listener withholds any press of a
-                    // key whose release it still waits for: let go of it before sending Esc
+                    // The Esc press was withheld: let go of it before sending Esc, so the two
+                    // keystrokes do not mix
                     awaitShortcutReleased()
                     appWindowManager.sendEscapeToDragOut { dragOutTracker.isDragging }
                 }
@@ -290,7 +290,7 @@ class DesktopShortKeysAction(
             actionLogMessage = "Toggle Encrypt",
         ) {
             configManager.updateConfig(
-                "isEncryptSync",
+                "enableEncryptSync",
                 !configManager.getCurrentConfig().enableEncryptSync,
             )
         }
