@@ -170,10 +170,13 @@ if (-not $SkipBuild) {
     $built = $false
     for ($attempt = 1; $attempt -le $GradleRetries; $attempt++) {
         # Start-Process keeps Gradle's stderr out of PowerShell's error stream, which
-        # Windows PowerShell 5.1 would turn into terminating errors
+        # Windows PowerShell 5.1 would turn into terminating errors. Not -Wait: on 5.1 that also
+        # waits for child processes, so for the Gradle daemon, which idles for hours
         $gradle = Start-Process -FilePath (Join-Path $Root 'gradlew.bat') -ArgumentList $buildArgs `
-            -WorkingDirectory $Root -NoNewWindow -Wait -PassThru `
+            -WorkingDirectory $Root -NoNewWindow -PassThru `
             -RedirectStandardOutput $BuildLog -RedirectStandardError "$BuildLog.err"
+        $null = $gradle.Handle # without it ExitCode is empty after the process ends
+        $gradle.WaitForExit()
         if ($gradle.ExitCode -eq 0) { $built = $true; break }
         $output = @(Get-Content $BuildLog) + @(Get-Content "$BuildLog.err")
         if (-not ($output -match 'Could not (GET|HEAD|resolve|download)|handshake|Connection reset|timed out')) {
