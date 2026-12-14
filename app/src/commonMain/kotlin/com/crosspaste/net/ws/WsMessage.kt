@@ -122,6 +122,13 @@ object WsMessageType {
     const val HEARTBEAT_ACK = "heartbeat_ack"
     const val PASTE_PUSH = "paste_push"
     const val PASTE_PUSH_ACK = "paste_push_ack"
+
+    /**
+     * Text a password manager marked as secret, as encrypted UTF-8. Goes to the
+     * receiver's clipboard only, never to its history. Answered with
+     * [PASTE_PUSH_ACK] or [ERROR].
+     */
+    const val CONCEALED_PUSH = "concealed_push"
     const val SYNC_INFO = "sync_info"
     const val NOTIFY_EXIT = "notify_exit"
     const val NOTIFY_REMOVE = "notify_remove"

@@ -179,6 +179,14 @@ class LinuxPasteboardService(
                     logger.debug { "Ignoring Wayland selection: ${decision.reason}" }
                     return
                 }
+                is ClipboardCaptureDecision.ForwardConcealed -> {
+                    val contents =
+                        WaylandClipboardSnapshot.create(mimeTypes) { mimeType -> monitor.read(selection, mimeType) }
+                    if (monitor.isCurrent(selection)) {
+                        forwardConcealedText(decision, plainTextOf(contents))
+                    }
+                    return
+                }
                 is ClipboardCaptureDecision.Capture -> decision
             }
 
@@ -306,6 +314,10 @@ class LinuxPasteboardService(
                     logger.debug { "Ignoring X11 clipboard change: ${decision.reason}" }
                     return
                 }
+                is ClipboardCaptureDecision.ForwardConcealed -> {
+                    forwardConcealedText(decision, plainTextOf(getPasteboardContentsBySafe()))
+                    return
+                }
                 is ClipboardCaptureDecision.Capture -> decision
             }
 
@@ -401,6 +413,31 @@ class LinuxPasteboardService(
             }
         }
         systemClipboard.setContents(markOrigin(transferable), this)
+    }
+
+    override fun writeConcealedText(text: String): ConcealedTextLease? {
+        val transferable = LinuxConcealedTransferable(text)
+        val monitor = waylandMonitor
+        if (monitor != null) {
+            val hint = LinuxConcealedTransferable.HINT_VALUE.encodeToByteArray()
+            val contents =
+                WaylandClipboardContents.create(transferable) +
+                    (PasswordManagerHints.LINUX_PASSWORD_MANAGER_HINT to { hint })
+            if (monitor.setSelection(contents)) {
+                return ConcealedTextLease {
+                    if (monitor.ownsSelection(contents)) {
+                        monitor.setSelection(WaylandClipboardContents.create(LinuxConcealedTransferable("")))
+                    }
+                }
+            }
+        }
+        systemClipboard.setContents(transferable, this)
+        return ConcealedTextLease {
+            // While we own the selection, AWT hands back the very object we set.
+            if (getPasteboardContentsBySafe() === transferable) {
+                systemClipboard.setContents(LinuxConcealedTransferable(""), this)
+            }
+        }
     }
 
     // Only the Wayland monitor looks for the marker; the X11 path recognises its

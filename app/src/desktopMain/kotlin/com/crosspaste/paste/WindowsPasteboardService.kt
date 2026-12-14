@@ -9,6 +9,7 @@ import com.crosspaste.paste.item.PasteText
 import com.crosspaste.platform.Platform
 import com.crosspaste.platform.windows.Win32ClipboardFormatProbe
 import com.crosspaste.platform.windows.WindowClipboard
+import com.crosspaste.platform.windows.WindowsConcealedClipboard
 import com.crosspaste.platform.windows.api.User32
 import com.crosspaste.sound.SoundService
 import com.crosspaste.utils.cpuDispatcher
@@ -65,10 +66,20 @@ class WindowsPasteboardService(
 
     private val clipboardFormatProbe = Win32ClipboardFormatProbe()
 
-    private data class WindowsClipboardSnapshot(
-        val transferable: Transferable,
-        val sourceContext: PasteSourceContext,
-    )
+    private val concealedClipboard = WindowsConcealedClipboard()
+
+    private sealed interface WindowsClipboardSnapshot {
+        data class Paste(
+            val transferable: Transferable,
+            val sourceContext: PasteSourceContext,
+        ) : WindowsClipboardSnapshot
+
+        // Not a data class: a generated toString would spell the secret out.
+        class Concealed(
+            val decision: ClipboardCaptureDecision.ForwardConcealed,
+            val text: String?,
+        ) : WindowsClipboardSnapshot
+    }
 
     // Single-consumer pipeline (#4793): the message-thread callback only records events;
     // this worker coalesces bursts, takes one snapshot per burst, and consumes serially.
@@ -90,16 +101,12 @@ class WindowsPasteboardService(
                             logger.debug { "Ignoring clipboard change: ${decision.reason}" }
                             null
                         }
+                        is ClipboardCaptureDecision.ForwardConcealed ->
+                            WindowsClipboardSnapshot.Concealed(decision, plainTextOf(readValidContents()))
                         is ClipboardCaptureDecision.Capture -> {
-                            controlUtils
-                                .exponentialBackoffUntilValid(
-                                    initTime = 20L,
-                                    maxTime = 1000L,
-                                    isValidResult = ::isValidContents,
-                                ) {
-                                    getPasteboardContentsBySafe()
-                                }?.let { transferable ->
-                                    WindowsClipboardSnapshot(
+                            readValidContents()
+                                ?.let { transferable ->
+                                    WindowsClipboardSnapshot.Paste(
                                         transferable = transferable,
                                         sourceContext = decision.sourceContext,
                                     )
@@ -109,15 +116,31 @@ class WindowsPasteboardService(
                 }
             },
             consume = { snapshot, _ ->
-                if (snapshot.transferable != ownerTransferable) {
-                    ownerTransferable = snapshot.transferable
-                    val pasteTransferable = DesktopReadTransferable(snapshot.transferable)
-                    pasteConsumer.consume(pasteTransferable, snapshot.sourceContext)
+                when (snapshot) {
+                    is WindowsClipboardSnapshot.Concealed ->
+                        forwardConcealedText(snapshot.decision, snapshot.text)
+                    is WindowsClipboardSnapshot.Paste ->
+                        if (snapshot.transferable != ownerTransferable) {
+                            ownerTransferable = snapshot.transferable
+                            val pasteTransferable = DesktopReadTransferable(snapshot.transferable)
+                            pasteConsumer.consume(pasteTransferable, snapshot.sourceContext)
+                        }
                 }
             },
         )
 
+    private suspend fun readValidContents(): Transferable? =
+        controlUtils.exponentialBackoffUntilValid(
+            initTime = 20L,
+            maxTime = 1000L,
+            isValidResult = ::isValidContents,
+        ) {
+            getPasteboardContentsBySafe()
+        }
+
     private var job: Job? = null
+
+    @Volatile
     private var viewer: HWND? = null
     private val event =
         Kernel32.INSTANCE.CreateEvent(
@@ -243,8 +266,11 @@ class WindowsPasteboardService(
         configManager.updateConfig("lastPasteboardChangeCount", changeCount)
     }
 
+    override fun writeConcealedText(text: String): ConcealedTextLease? =
+        viewer?.let { owner -> concealedClipboard.write(text, owner) }
+
     override suspend fun shutdown() {
-        stop()
+        super.shutdown()
         pipeline.close(gracePeriod = 3.seconds)
     }
 

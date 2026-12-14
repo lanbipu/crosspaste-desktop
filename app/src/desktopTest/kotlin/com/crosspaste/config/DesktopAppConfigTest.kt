@@ -317,4 +317,11 @@ class DesktopAppConfigTest {
         assertFalse(bothSet.acceptsRemotePasteType(PasteType.FILE_TYPE))
         assertFalse(bothSet.acceptsRemotePasteType(PasteType.TEXT_TYPE))
     }
+
+    @Test
+    fun `concealed sync is off until it is switched on`() {
+        val config: AppConfig = createDefaultConfig()
+        assertFalse(config.enableConcealedSync)
+        assertTrue(config.copy("enableConcealedSync", true).enableConcealedSync)
+    }
 }

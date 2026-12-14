@@ -194,6 +194,41 @@ public func writeFilePathsToPasteboard(
     return success ? pasteboard.changeCount : -1
 }
 
+// Writes a secret received from a paired device. The concealed type makes clipboard
+// managers skip it, com.crosspaste makes our own polling loop skip it, and
+// currentHostOnly keeps Universal Clipboard from spreading it further.
+@_cdecl("writeConcealedTextToPasteboard")
+public func writeConcealedTextToPasteboard(utf8: UnsafePointer<UInt8>, length: Int32) -> Int32 {
+    let text = String(decoding: UnsafeBufferPointer(start: utf8, count: Int(length)), as: UTF8.self)
+    return onMainThread {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        item.setData(Data(), forType: NSPasteboard.PasteboardType("com.crosspaste"))
+
+        let pasteboard = NSPasteboard.general
+        pasteboardWriteLock.lock()
+        defer { pasteboardWriteLock.unlock() }
+
+        // The count of our own clear, so a copy landing right after is never taken for ours.
+        let changeCount = pasteboard.prepareForNewContents(with: .currentHostOnly)
+        activeProviders.removeAll()
+        return pasteboard.writeObjects([item]) ? Int32(truncatingIfNeeded: changeCount) : -1
+    }
+}
+
+@_cdecl("clearPasteboardIfUnchanged")
+public func clearPasteboardIfUnchanged(expectedChangeCount: Int32) -> Int32 {
+    return onMainThread {
+        let pasteboard = NSPasteboard.general
+        pasteboardWriteLock.lock()
+        defer { pasteboardWriteLock.unlock() }
+        guard pasteboard.changeCount == Int(expectedChangeCount) else { return 0 }
+        pasteboard.clearContents()
+        return 1
+    }
+}
+
 @_cdecl("getProvideDataCallCount")
 public func getProvideDataCallCount() -> Int32 {
     return onMainThread { provideDataCallCount }

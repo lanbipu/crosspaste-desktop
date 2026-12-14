@@ -169,6 +169,20 @@ object MacAppUtils {
         return INSTANCE.writeFilePathsToPasteboard(paths.toTypedArray(), paths.size, plainText)
     }
 
+    /**
+     * Writes [text] as a secret: marked `org.nspasteboard.ConcealedType` and
+     * `com.crosspaste`, and kept on this Mac (no Universal Clipboard). Returns the
+     * new pasteboard change count, or -1 on failure.
+     */
+    fun writeConcealedTextToPasteboard(text: String): Int {
+        val bytes = text.encodeToByteArray()
+        return INSTANCE.writeConcealedTextToPasteboard(bytes, bytes.size)
+    }
+
+    /** Empties the pasteboard while its change count still equals [expectedChangeCount]. */
+    fun clearPasteboardIfUnchanged(expectedChangeCount: Int): Boolean =
+        INSTANCE.clearPasteboardIfUnchanged(expectedChangeCount) != 0
+
     fun isApplicationActive(): Boolean = INSTANCE.isApplicationActive() != 0
 
     /** Makes CrossPaste receive keys without bringing a window forward. */

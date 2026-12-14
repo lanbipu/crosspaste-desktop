@@ -7,10 +7,14 @@ import com.crosspaste.paste.item.PasteItem
 import com.crosspaste.sound.SoundService
 import com.crosspaste.utils.ioDispatcher
 import com.crosspaste.utils.namedScope
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.onFailure
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.awt.datatransfer.Clipboard
 import java.awt.datatransfer.ClipboardOwner
+import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 
 abstract class AbstractPasteboardService :
@@ -38,6 +42,42 @@ abstract class AbstractPasteboardService :
     override val remotePasteboardChannel: Channel<suspend () -> Result<Unit?>> = Channel(Channel.CONFLATED)
 
     override val serviceScope = namedScope(ioDispatcher, "AbstractPasteboardService")
+
+    private val concealedTextExpiry = ConcealedTextExpiry(serviceScope)
+
+    /** Writes a secret natively with the platform's hints, or returns null when it cannot. */
+    protected abstract fun writeConcealedText(text: String): ConcealedTextLease?
+
+    override suspend fun tryWriteConcealedText(text: String): Boolean {
+        if (text.isEmpty() || !configManager.getCurrentConfig().enablePasteboardListening) return false
+        val lease = withContext(ioDispatcher) { writeConcealedText(text) } ?: return false
+        concealedTextExpiry.track(lease)
+        return true
+    }
+
+    /** Sends a secret without holding up clipboard monitoring. Never log [text]. */
+    protected fun forwardConcealedText(
+        decision: ClipboardCaptureDecision.ForwardConcealed,
+        text: String?,
+    ) {
+        if (text.isNullOrEmpty()) {
+            logger.debug { "Concealed clipboard content has no plain text to forward" }
+            return
+        }
+        serviceScope.launch(CoroutineName("ForwardConcealedText")) {
+            decision.sender.send(text)
+        }
+    }
+
+    protected fun plainTextOf(contents: Transferable?): String? =
+        contents
+            ?.takeIf { it.isDataFlavorSupported(DataFlavor.stringFlavor) }
+            ?.let { runCatching { it.getTransferData(DataFlavor.stringFlavor) as? String }.getOrNull() }
+
+    override suspend fun shutdown() {
+        concealedTextExpiry.expireNow()
+        stop()
+    }
 
     fun isValidContents(contents: Transferable?): Boolean =
         contents != null && contents.transferDataFlavors.isNotEmpty()

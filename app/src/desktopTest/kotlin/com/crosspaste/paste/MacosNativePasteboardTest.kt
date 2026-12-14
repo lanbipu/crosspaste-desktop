@@ -924,4 +924,28 @@ class MacosNativePasteboardTest {
     }
 
     private fun jsQuoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+    @Test
+    fun `concealed text is pasteable, marked as ours and secret, and cleared only while unchanged`() {
+        try {
+            val changeCount = MacAppUtils.writeConcealedTextToPasteboard("pässwörd 🔑")
+            assertEquals(MacAppUtils.getPasteboardChangeCount(), changeCount)
+            assertEquals(
+                "pässwörd 🔑",
+                MacAppUtils.getPasteboardData(changeCount, "public.utf8-plain-text")?.decodeToString(),
+            )
+            val types = assertNotNull(MacAppUtils.getPasteboardTypes(changeCount))
+            assertTrue(PasswordManagerHints.MACOS_CONCEALED_TYPE in types)
+            assertTrue(ClipboardConflictRules.MACOS_CROSSPASTE_TYPE in types)
+
+            val newer = MacAppUtils.writeConcealedTextToPasteboard("newer")
+            assertFalse(MacAppUtils.clearPasteboardIfUnchanged(changeCount))
+            assertEquals(newer, MacAppUtils.getPasteboardChangeCount())
+
+            assertTrue(MacAppUtils.clearPasteboardIfUnchanged(newer))
+            assertEquals(emptySet(), MacAppUtils.getPasteboardTypes(MacAppUtils.getPasteboardChangeCount()))
+        } finally {
+            cleanupClipboard()
+        }
+    }
 }

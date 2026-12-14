@@ -1,5 +1,6 @@
 package com.crosspaste.paste
 
+import com.crosspaste.sync.ConcealedTextSender
 import com.crosspaste.sync.SyncManager
 
 /**
@@ -9,6 +10,14 @@ sealed interface ClipboardCaptureDecision {
     /** Do not read or persist the clipboard contents. */
     data class Ignore(
         val reason: String,
+    ) : ClipboardCaptureDecision
+
+    /**
+     * The clipboard holds a secret the user wants on the paired devices: read only
+     * its plain text, hand it to [sender], and record nothing.
+     */
+    data class ForwardConcealed(
+        val sender: ConcealedTextSender,
     ) : ClipboardCaptureDecision
 
     /** Proceed to read the clipboard and consume it with [sourceContext]. */
@@ -30,7 +39,9 @@ sealed interface ClipboardCaptureDecision {
  *    `sourceOverride ?: resolveExplicitSource() ?: resolveFallbackSource()`.
  *    Running exclusion before [PasswordManagerHints] keeps excluded Windows apps
  *    from even having `OpenClipboard` called for DWORD probes.
- * 3. [PasswordManagerHints]: drop concealed/transient secrets on all platforms.
+ * 3. [PasswordManagerHints]: never record concealed/transient content. A secret
+ *    copied on this device is forwarded when [concealedTextSender] is enabled;
+ *    everything else is dropped.
  * 4. Optional [conflictNotifiers] (e.g. [UniversalClipboardHint]) and
  *    [ClipboardSyncPolicy.toPasteSourceContext] assembly.
  */
@@ -39,6 +50,7 @@ class ClipboardCapturePolicy(
     private val syncManager: SyncManager,
     private val conflictRules: List<ClipboardConflictRule> = ClipboardConflictRules.defaultRules,
     private val conflictNotifiers: Map<String, suspend () -> Unit> = emptyMap(),
+    private val concealedTextSender: ConcealedTextSender? = null,
 ) {
 
     suspend fun evaluate(
@@ -69,7 +81,14 @@ class ClipboardCapturePolicy(
         }
 
         if (PasswordManagerHints.isConcealed(metadata)) {
-            return ClipboardCaptureDecision.Ignore("concealed")
+            // A matched rule means the content came in over another sync channel,
+            // which delivers the secret itself; forwarding it would echo it back.
+            val sender = concealedTextSender?.takeIf { matchedRuleId == null && it.isEnabled() }
+            return if (sender != null && PasswordManagerHints.isSecret(metadata)) {
+                ClipboardCaptureDecision.ForwardConcealed(sender)
+            } else {
+                ClipboardCaptureDecision.Ignore("concealed")
+            }
         }
 
         matchedRuleId?.let { conflictNotifiers[it]?.invoke() }

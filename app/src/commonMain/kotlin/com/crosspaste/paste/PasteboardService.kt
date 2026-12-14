@@ -49,6 +49,14 @@ interface PasteboardService : PasteboardMonitor {
         updateCreateTime: Boolean = false,
     ): Result<Unit?>
 
+    /**
+     * Puts a secret received from a paired device on the system clipboard, marked
+     * so clipboard managers skip it, and takes it off again after a short while.
+     * Nothing is recorded. Returns false when it was not written, which is also
+     * the answer of platforms that do not support it.
+     */
+    suspend fun tryWriteConcealedText(text: String): Boolean = false
+
     suspend fun tryWriteRemotePasteboard(pasteData: PasteData): Result<Unit?>
 
     /**

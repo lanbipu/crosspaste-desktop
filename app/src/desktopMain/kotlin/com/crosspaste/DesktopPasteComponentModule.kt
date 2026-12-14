@@ -65,6 +65,7 @@ import com.crosspaste.plugin.ProcessPluginRunner
 import com.crosspaste.plugin.pluginExtraPathDirs
 import com.crosspaste.rendering.OpenGraphService
 import com.crosspaste.rendering.RenderingService
+import com.crosspaste.sync.ConcealedTextSender
 import com.crosspaste.sync.FilePullService
 import com.crosspaste.sync.PastePullCursorManager
 import com.crosspaste.sync.PastePullService
@@ -90,6 +91,7 @@ import java.awt.image.BufferedImage
 fun desktopPasteComponentModule(headless: Boolean): Module =
     module {
         // region Pasteboard & transfer
+        single<ConcealedTextSender> { ConcealedTextSender(get(), get(), get(), get(), get()) }
         single<CurrentPaste> { DesktopCurrentPaste(lazy { get() }) }
         single<DesktopSourceExclusionService> { DesktopSourceExclusionService(get()) }
         single<ClipboardCapturePolicy> {
@@ -103,6 +105,7 @@ fun desktopPasteComponentModule(headless: Boolean): Module =
                         ClipboardConflictRules.APPLE_UNIVERSAL_CLIPBOARD_ID to
                             universalClipboardHint::onUniversalClipboardContent,
                     ),
+                concealedTextSender = get(),
             )
         }
         single<PasteboardService> {

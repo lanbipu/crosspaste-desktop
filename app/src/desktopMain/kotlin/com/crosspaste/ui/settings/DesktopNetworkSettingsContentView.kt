@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.Password
 import com.composables.icons.materialsymbols.rounded.Share
 import com.crosspaste.config.DesktopConfigManager
 import com.crosspaste.ui.LocalThemeExtState
@@ -30,6 +31,18 @@ private fun DesktopSyncExtContent() {
 
     val config by configManager.config.collectAsState()
 
+    // Secrets only ever travel encrypted, so the option goes away with encryption.
+    DependentSettings(visible = config.enableEncryptSync) {
+        HorizontalDivider(modifier = Modifier.padding(start = xxxxLarge))
+        SettingListSwitchItem(
+            title = "concealed_sync",
+            subtitle = "concealed_sync_desc",
+            icon = IconData(MaterialSymbols.Rounded.Password, themeExt.redIconColor),
+            checked = config.enableConcealedSync,
+        ) { enableConcealedSync ->
+            configManager.updateConfig("enableConcealedSync", enableConcealedSync)
+        }
+    }
     HorizontalDivider(modifier = Modifier.padding(start = xxxxLarge))
     SettingListSwitchItem(
         title = "enable_clipboard_relay",

@@ -264,6 +264,10 @@ class WaylandClipboardMonitor(
         }
     }
 
+    /** Whether [contents], as passed to [setSelection], is still what the clipboard holds. */
+    fun ownsSelection(contents: Map<String, () -> ByteArray?>): Boolean =
+        lock.withLock { !closed && sources.values.any { it === contents } }
+
     // ---- setup ----
 
     private fun bind(display: Pointer): Boolean {

@@ -8,6 +8,7 @@ import com.crosspaste.net.routing.SyncRoutingApi
 import com.crosspaste.net.routing.bindAuthenticatedRemoteIdentity
 import com.crosspaste.paste.CacheManager
 import com.crosspaste.paste.PasteData
+import com.crosspaste.paste.PasteType
 import com.crosspaste.paste.PasteboardService
 import com.crosspaste.paste.item.PasteFiles
 import com.crosspaste.paste.item.getFilePaths
@@ -74,6 +75,10 @@ class WsMessageHandler(
 
             WsMessageType.PASTE_PUSH -> {
                 handlePastePush(appInstanceId, envelope)
+            }
+
+            WsMessageType.CONCEALED_PUSH -> {
+                handleConcealedPush(appInstanceId, envelope)
             }
 
             WsMessageType.PASTE_PUSH_ACK -> {
@@ -202,6 +207,58 @@ class WsMessageHandler(
         } catch (e: Exception) {
             logger.error(e) { "Failed to record completed WS receive operation from $appInstanceId" }
         }
+    }
+
+    /**
+     * Puts a secret on the local clipboard without ever building a PasteData from
+     * it. Never log the text, nor an exception that could quote it.
+     */
+    private suspend fun handleConcealedPush(
+        appInstanceId: String,
+        envelope: WsEnvelope,
+    ) {
+        val rejection =
+            try {
+                receiveConcealedText(appInstanceId, envelope)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn { "WS concealed_push from $appInstanceId failed: ${e::class.simpleName}" }
+                "Concealed text could not be written"
+            }
+        if (rejection != null) {
+            logger.info { "WS concealed_push from $appInstanceId rejected: $rejection" }
+            sendPastePushError(appInstanceId, envelope.requestId, rejection)
+            return
+        }
+
+        envelope.requestId?.let { requestId ->
+            wsSessionManager.send(
+                appInstanceId,
+                WsEnvelope(type = WsMessageType.PASTE_PUSH_ACK, requestId = requestId),
+            )
+        }
+        appControl.completeReceiveOperation()
+    }
+
+    /** Returns why the secret was refused, or null once it is on the clipboard. */
+    private suspend fun receiveConcealedText(
+        appInstanceId: String,
+        envelope: WsEnvelope,
+    ): String? {
+        val syncHandler = syncRoutingApi.getSyncHandler(appInstanceId) ?: return "No sync handler"
+        if (!syncHandler.currentSyncRuntimeInfo.allowReceive) return "Receiving disabled for device"
+        if (!appControl.isReceiveEnabled()) return "Receiving disabled by app"
+        if (!envelope.encrypted) return "Concealed text must be encrypted"
+        val config = lazyConfigManager?.value?.getCurrentConfig()
+        if (config != null && !config.acceptsRemotePasteType(PasteType.TEXT_TYPE)) return "Text not accepted"
+
+        val text =
+            secureStore
+                .getMessageProcessor(appInstanceId)
+                .decrypt(envelope.payload)
+                .decodeToString()
+        return if (pasteboardService.tryWriteConcealedText(text)) null else "Concealed text could not be written"
     }
 
     private suspend fun sendPastePushError(

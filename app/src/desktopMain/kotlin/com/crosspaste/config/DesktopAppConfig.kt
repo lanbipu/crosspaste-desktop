@@ -81,6 +81,7 @@ data class DesktopAppConfig(
     override val enableSyncFile: Boolean = true,
     override val enableSyncColor: Boolean = true,
     override val enableRemoteShowPairingCode: Boolean = true,
+    override val enableConcealedSync: Boolean = false,
     // MCP server
     val enableMcpServer: Boolean = false,
     val mcpServerPort: Int = 0,
@@ -221,6 +222,7 @@ data class DesktopAppConfig(
                 } else {
                     enableRemoteShowPairingCode
                 },
+            enableConcealedSync = if (key == "enableConcealedSync") toBoolean(value) else enableConcealedSync,
             enableMcpServer = if (key == "enableMcpServer") toBoolean(value) else enableMcpServer,
             mcpServerPort = if (key == "mcpServerPort") toInt(value) else mcpServerPort,
             networkBlockingDismissedFingerprint =

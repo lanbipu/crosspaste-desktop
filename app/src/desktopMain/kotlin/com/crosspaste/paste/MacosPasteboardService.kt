@@ -131,6 +131,15 @@ class MacosPasteboardService(
                     logger.debug { "Ignoring pasteboard change: ${decision.reason}" }
                     return
                 }
+                is ClipboardCaptureDecision.ForwardConcealed -> {
+                    // Read natively: AWT would keep the secret in its cached contents.
+                    val text =
+                        MacAppUtils
+                            .getPasteboardData(expectedChangeCount, MACOS_PLAIN_TEXT_TYPE)
+                            ?.decodeToString()
+                    forwardConcealedText(decision, text)
+                    return
+                }
                 is ClipboardCaptureDecision.Capture -> decision
             }
 
@@ -202,6 +211,12 @@ class MacosPasteboardService(
         )
     }
 
+    override fun writeConcealedText(text: String): ConcealedTextLease? {
+        val changeCount = synchronized(writeLock) { MacAppUtils.writeConcealedTextToPasteboard(text) }
+        if (changeCount < 0) return null
+        return ConcealedTextLease { MacAppUtils.clearPasteboardIfUnchanged(changeCount) }
+    }
+
     override fun lostOwnership(
         clipboard: Clipboard?,
         contents: Transferable?,
@@ -224,6 +239,7 @@ class MacosPasteboardService(
 
     companion object {
         private const val MACOS_FILE_URL_TYPE = "public.file-url"
+        private const val MACOS_PLAIN_TEXT_TYPE = "public.utf8-plain-text"
 
         // Use DesktopImageTypePlugin.X_JAVA_IMAGE ("image/x-java-image") rather than
         // DataFlavor.imageFlavor.humanPresentableName (which is "Image" with a capital I,

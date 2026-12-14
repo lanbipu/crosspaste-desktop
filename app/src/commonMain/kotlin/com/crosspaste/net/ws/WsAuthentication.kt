@@ -45,7 +45,9 @@ object WsCapability {
     const val PASTE_PUSH_ACK = "paste_push_ack"
     const val HEARTBEAT_ACK = "heartbeat_ack"
 
-    val supported: Set<String> = setOf(PASTE_PUSH_ACK, HEARTBEAT_ACK)
+    const val CONCEALED_PUSH = "concealed_push"
+
+    val supported: Set<String> = setOf(PASTE_PUSH_ACK, HEARTBEAT_ACK, CONCEALED_PUSH)
 }
 
 class WsAuthenticationContext(

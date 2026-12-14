@@ -58,6 +58,12 @@ interface AppConfig {
     val enableSyncColor: Boolean
     val enableRemoteShowPairingCode: Boolean
 
+    // Pass text that a password manager marked as secret to the paired devices'
+    // clipboards, without recording it on either side. Off by default, and only
+    // effective together with enableEncryptSync: a secret never travels in clear
+    val enableConcealedSync: Boolean
+        get() = false
+
     // Catch up on a trusted peer's pastes (missed while disconnected) through the
     // incremental pull cursor whenever that peer becomes CONNECTED
     val enableAutoPastePull: Boolean

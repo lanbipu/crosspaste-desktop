@@ -31,6 +31,13 @@ interface MacosApi : Library {
         plainText: String?,
     ): Int
 
+    fun writeConcealedTextToPasteboard(
+        utf8: ByteArray,
+        length: Int,
+    ): Int
+
+    fun clearPasteboardIfUnchanged(expectedChangeCount: Int): Int
+
     fun getProvideDataCallCount(): Int
 
     fun resetProvideDataCallCount()

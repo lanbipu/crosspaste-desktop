@@ -11,6 +11,7 @@ import com.crosspaste.paste.PasteData
 import com.crosspaste.paste.PasteType
 import com.crosspaste.paste.PasteboardService
 import com.crosspaste.path.UserDataPathProvider
+import com.crosspaste.secure.SecureMessageProcessor
 import com.crosspaste.secure.SecureStore
 import com.crosspaste.sync.SyncHandler
 import com.crosspaste.sync.SyncTestFixtures.createConnectedSyncRuntimeInfo
@@ -39,6 +40,7 @@ class WsMessageHandlerTest {
         writeResult: Result<Unit?> = Result.success(Unit),
         receiveImageOnly: Boolean = false,
         receiveImageAndFileOnly: Boolean = false,
+        concealedWritten: Boolean = true,
     ) {
         val appControl = mockk<AppControl>(relaxed = true)
         val configManager =
@@ -54,7 +56,12 @@ class WsMessageHandlerTest {
         val syncRoutingApi = mockk<SyncRoutingApi>()
         val wsSessionManager = mockk<WsSessionManager>(relaxed = true)
         val receivedPastes = mutableListOf<PasteData>()
+        val concealedTexts = mutableListOf<String>()
         val responses = mutableListOf<WsEnvelope>()
+        val messageProcessor =
+            mockk<SecureMessageProcessor> {
+                every { decrypt(any()) } answers { firstArg<ByteArray>().reversedArray() }
+            }
 
         val handler: WsMessageHandler
 
@@ -64,6 +71,7 @@ class WsMessageHandlerTest {
             every { syncRoutingApi.getSyncHandler(authenticatedPeer) } returns syncHandler
             coEvery { appControl.isReceiveEnabled() } returns appReceiveEnabled
             coEvery { pasteboardService.tryWriteRemotePasteboard(capture(receivedPastes), any()) } returns writeResult
+            coEvery { pasteboardService.tryWriteConcealedText(capture(concealedTexts)) } returns concealedWritten
             coEvery { wsSessionManager.send(authenticatedPeer, capture(responses)) } returns true
 
             handler =
@@ -73,7 +81,10 @@ class WsMessageHandlerTest {
                     lazyPasteDao = lazyOf(mockk<PasteDao>(relaxed = true)),
                     lazyPasteboardService = lazyOf(pasteboardService),
                     lazySyncRoutingApi = lazyOf(syncRoutingApi),
-                    secureStore = mockk<SecureStore>(relaxed = true),
+                    secureStore =
+                        mockk<SecureStore>(relaxed = true) {
+                            coEvery { getMessageProcessor(authenticatedPeer) } returns messageProcessor
+                        },
                     userDataPathProvider = mockk<UserDataPathProvider>(relaxed = true),
                     wsSessionManager = wsSessionManager,
                     lazyConfigManager = lazyOf(configManager),
@@ -428,5 +439,61 @@ class WsMessageHandlerTest {
             )
             coVerify(exactly = 2) { fixture.pasteboardService.tryWriteRemotePasteboard(any(), any()) }
             coVerify(exactly = 2) { fixture.appControl.completeReceiveOperation() }
+        }
+
+    private fun concealedPush(encrypted: Boolean = true): WsEnvelope =
+        WsEnvelope(
+            type = WsMessageType.CONCEALED_PUSH,
+            payload = "hunter2".encodeToByteArray().reversedArray(),
+            encrypted = encrypted,
+            requestId = "secret-1",
+        )
+
+    @Test
+    fun concealedPush_goesToClipboardOnlyAndIsAcknowledged() =
+        runTest {
+            val authenticatedPeer = "authenticated-peer"
+            val fixture = Fixture(authenticatedPeer)
+
+            fixture.handler.handleMessage(authenticatedPeer, concealedPush())
+
+            assertEquals(listOf("hunter2"), fixture.concealedTexts)
+            assertTrue(fixture.receivedPastes.isEmpty())
+            assertEquals(
+                WsEnvelope(WsMessageType.PASTE_PUSH_ACK, requestId = "secret-1"),
+                fixture.responses.single(),
+            )
+        }
+
+    @Test
+    fun concealedPush_refusedWhenUnencryptedOrNotAccepted() =
+        runTest {
+            val peer = "authenticated-peer"
+            listOf(
+                Fixture(peer) to concealedPush(encrypted = false),
+                Fixture(peer, allowReceive = false) to concealedPush(),
+                Fixture(peer, appReceiveEnabled = false) to concealedPush(),
+                Fixture(peer, receiveImageAndFileOnly = true) to concealedPush(),
+            ).forEach { (fixture, envelope) ->
+                fixture.handler.handleMessage(peer, envelope)
+
+                assertTrue(fixture.concealedTexts.isEmpty())
+                assertEquals(WsMessageType.ERROR, fixture.responses.single().type)
+                assertEquals("secret-1", fixture.responses.single().requestId)
+            }
+        }
+
+    @Test
+    fun concealedPush_failedClipboardWriteIsReportedWithoutTheSecret() =
+        runTest {
+            val authenticatedPeer = "authenticated-peer"
+            val fixture = Fixture(authenticatedPeer, concealedWritten = false)
+
+            fixture.handler.handleMessage(authenticatedPeer, concealedPush())
+
+            val response = fixture.responses.single()
+            assertEquals(WsMessageType.ERROR, response.type)
+            assertTrue("hunter2" !in response.payload.decodeToString())
+            coVerify(exactly = 0) { fixture.appControl.completeReceiveOperation() }
         }
 }

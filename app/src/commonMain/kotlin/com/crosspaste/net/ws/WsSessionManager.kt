@@ -127,6 +127,14 @@ class WsSessionManager {
     fun supportsHeartbeatAck(appInstanceId: String): Boolean =
         sessions[appInstanceId]?.let { WsCapability.HEARTBEAT_ACK in it.peerCapabilities } == true
 
+    /** Requires the push ACK too, so an accepted secret is always a confirmed one. */
+    fun supportsConcealedPush(appInstanceId: String): Boolean =
+        sessions[appInstanceId]?.let { session ->
+            session.isActive &&
+                WsCapability.CONCEALED_PUSH in session.peerCapabilities &&
+                WsCapability.PASTE_PUSH_ACK in session.peerCapabilities
+        } == true
+
     suspend fun probe(
         appInstanceId: String,
         timeoutMs: Long = WsSession.PING_TIMEOUT_MS,

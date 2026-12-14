@@ -39,6 +39,7 @@ data class TestAppConfig(
     override val enableSyncFile: Boolean = true,
     override val enableSyncColor: Boolean = true,
     override val enableRemoteShowPairingCode: Boolean = true,
+    override val enableConcealedSync: Boolean = false,
     override val enableAutoPastePull: Boolean = true,
     override val enableAutoPullWriteClipboard: Boolean = false,
     override val receiveImageOnly: Boolean = false,
