@@ -853,6 +853,28 @@ class SyncPasteTaskExecutorTest {
         }
 
     @Test
+    fun doExecuteTask_filePaste_treatsAppReceiveDisabledAsSuccess() =
+        runTest {
+            val deps = TestDeps()
+            val executor = deps.createExecutor(withFilePushService = true)
+            val task = createPasteTask()
+            val filePaste = createMockPasteData(PasteType.FILE_TYPE)
+            every { filePaste.isFileType() } returns true
+            val handler = createMockSyncHandler("office-pc", connectHostAddress = "192.168.19.2")
+            every { deps.wsSessionManager.supportsFilePush("office-pc") } returns true
+            coEvery { deps.pasteDao.getNoDeletePasteData(1L) } returns filePaste
+            coEvery { deps.syncManager.getSyncHandlers() } returns mapOf("office-pc" to handler)
+            coEvery {
+                deps.filePushService.pushFiles(eq(filePaste), eq("office-pc"), any(), any())
+            } returns FailureResult(PasteException(StandardErrorCode.SYNC_NOT_ALLOW_RECEIVE_BY_APP.toErrorCode()))
+
+            val result = executor.doExecuteTask(task)
+
+            assertTrue(result is SuccessPasteTaskResult)
+            coVerify(exactly = 0) { deps.pasteClientApi.sendPaste(any(), any(), any(), any()) }
+        }
+
+    @Test
     fun doExecuteTask_wsOnlyPeer_sendsDirectlyViaWebSocketWithoutHttp() =
         runTest {
             val deps = TestDeps()

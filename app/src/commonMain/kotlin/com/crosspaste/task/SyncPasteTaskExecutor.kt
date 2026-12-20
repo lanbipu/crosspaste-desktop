@@ -294,7 +294,10 @@ class SyncPasteTaskExecutor(
                     return pushResult
                 }
                 if (pushResult is FailureResult &&
-                    pushResult.exception.match(StandardErrorCode.SYNC_NOT_ALLOW_RECEIVE_BY_USER)
+                    (
+                        pushResult.exception.match(StandardErrorCode.SYNC_NOT_ALLOW_RECEIVE_BY_USER) ||
+                            pushResult.exception.match(StandardErrorCode.SYNC_NOT_ALLOW_RECEIVE_BY_APP)
+                    )
                 ) {
                     return SuccessResult()
                 }
