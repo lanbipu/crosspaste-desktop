@@ -1,6 +1,7 @@
 package com.crosspaste.net.ws
 
 import com.crosspaste.app.AppInfo
+import com.crosspaste.config.CommonConfigManager
 import com.crosspaste.net.SyncApi
 import com.crosspaste.secure.SecureStore
 import com.crosspaste.utils.getJsonUtils
@@ -23,6 +24,7 @@ class WsClientConnector(
     private val secureStore: SecureStore,
     private val wsSessionManager: WsSessionManager,
     private val wsMessageHandler: WsMessageHandler,
+    private val configManager: CommonConfigManager? = null,
 ) {
     private class InFlightHandshake(
         val host: String,
@@ -106,7 +108,7 @@ class WsClientConnector(
                             ),
                         ),
                         pairingVersion = appInfo.pairingVersion,
-                        capabilities = WsCapability.supported,
+                        capabilities = WsCapability.forPeer(configManager?.getCurrentConfig(), targetAppInstanceId),
                     )
                 rawSession.sendEnvelope(
                     WsEnvelope(

@@ -51,6 +51,8 @@ class ConcealedTextSenderTest {
         concealed: Boolean = true,
         encrypt: Boolean = true,
         text: Boolean = true,
+        allowedDevices: String = "[]",
+        deniedDevices: String = "[]",
     ): ConcealedTextSender {
         val configManager =
             mockk<CommonConfigManager> {
@@ -59,6 +61,8 @@ class ConcealedTextSenderTest {
                         enableConcealedSync = concealed,
                         enableEncryptSync = encrypt,
                         enableSyncText = text,
+                        concealedSyncAllowedDevices = allowedDevices,
+                        concealedSyncDeniedDevices = deniedDevices,
                     )
             }
         return ConcealedTextSender(appControl, configManager, secureStore, syncManager, wsSessionManager)
@@ -155,5 +159,25 @@ class ConcealedTextSenderTest {
 
             assertEquals(0, sender().send("x".repeat(ConcealedTextSender.MAX_CONCEALED_TEXT_BYTES + 1)))
             assertTrue(sent.isEmpty())
+        }
+
+    @Test
+    fun `enforces per-device allowlist and denylist for concealed sync`() =
+        runTest {
+            every { syncManager.getSyncHandlers() } returns
+                mapOf(
+                    peer("personal-pc"),
+                    peer("office-pc"),
+                    peer("new-unlisted-device"),
+                )
+
+            val count =
+                sender(
+                    allowedDevices = "[\"personal-pc\",\"office-pc\"]",
+                    deniedDevices = "[\"OFFICE-PC\"]",
+                ).send(secret)
+
+            assertEquals(1, count)
+            assertEquals(setOf("personal-pc"), sent.keys)
         }
 }

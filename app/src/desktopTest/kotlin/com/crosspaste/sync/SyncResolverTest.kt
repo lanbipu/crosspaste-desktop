@@ -43,7 +43,11 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -90,25 +94,53 @@ class SyncResolverTest {
             coEvery { syncRuntimeInfoDao.getSyncRuntimeInfo(syncRuntimeInfo.appInstanceId) } returns syncRuntimeInfo
         }
 
-        fun createResolver(syncInfoFactoryOverride: SyncInfoFactory = syncInfoFactory): SyncResolver =
-            SyncResolver(
-                appInfo = appInfo,
-                localPlatform = localPlatform,
-                lazyPasteBonjourService = lazy { pasteBonjourService },
-                networkInterfaceService = networkInterfaceService,
-                pendingExchangeLedger = pendingExchangeLedger,
-                ratingPromptManager = ratingPromptManager,
-                secureKeyPairSerializer = secureKeyPairSerializer,
-                secureStore = secureStore,
-                syncClientApi = syncClientApi,
-                syncDeviceManager = syncDeviceManager,
-                syncInfoFactory = syncInfoFactoryOverride,
-                syncRuntimeInfoDao = syncRuntimeInfoDao,
-                telnetHelper = telnetHelper,
-                tokenCache = tokenCache,
-                wsClientConnector = wsClientConnector,
-                wsSessionManager = wsSessionManager,
-            )
+        fun createResolver(
+            syncInfoFactoryOverride: SyncInfoFactory = syncInfoFactory,
+            nonInitiatorWsFallbackDelayMs: Long = SyncResolver.DEFAULT_NON_INITIATOR_WS_FALLBACK_DELAY_MS,
+            fallbackScope: CoroutineScope? = null,
+        ): SyncResolver =
+            if (fallbackScope != null) {
+                SyncResolver(
+                    appInfo = appInfo,
+                    localPlatform = localPlatform,
+                    lazyPasteBonjourService = lazy { pasteBonjourService },
+                    networkInterfaceService = networkInterfaceService,
+                    pendingExchangeLedger = pendingExchangeLedger,
+                    ratingPromptManager = ratingPromptManager,
+                    secureKeyPairSerializer = secureKeyPairSerializer,
+                    secureStore = secureStore,
+                    syncClientApi = syncClientApi,
+                    syncDeviceManager = syncDeviceManager,
+                    syncInfoFactory = syncInfoFactoryOverride,
+                    syncRuntimeInfoDao = syncRuntimeInfoDao,
+                    telnetHelper = telnetHelper,
+                    tokenCache = tokenCache,
+                    wsClientConnector = wsClientConnector,
+                    wsSessionManager = wsSessionManager,
+                    nonInitiatorWsFallbackDelayMs = nonInitiatorWsFallbackDelayMs,
+                    fallbackScope = fallbackScope,
+                )
+            } else {
+                SyncResolver(
+                    appInfo = appInfo,
+                    localPlatform = localPlatform,
+                    lazyPasteBonjourService = lazy { pasteBonjourService },
+                    networkInterfaceService = networkInterfaceService,
+                    pendingExchangeLedger = pendingExchangeLedger,
+                    ratingPromptManager = ratingPromptManager,
+                    secureKeyPairSerializer = secureKeyPairSerializer,
+                    secureStore = secureStore,
+                    syncClientApi = syncClientApi,
+                    syncDeviceManager = syncDeviceManager,
+                    syncInfoFactory = syncInfoFactoryOverride,
+                    syncRuntimeInfoDao = syncRuntimeInfoDao,
+                    telnetHelper = telnetHelper,
+                    tokenCache = tokenCache,
+                    wsClientConnector = wsClientConnector,
+                    wsSessionManager = wsSessionManager,
+                    nonInitiatorWsFallbackDelayMs = nonInitiatorWsFallbackDelayMs,
+                )
+            }
     }
 
     private class FakeTokenCache : TokenCacheApi {
@@ -2285,6 +2317,103 @@ class SyncResolverTest {
 
             coVerify(exactly = 0) { deps.syncDeviceManager.showPairingCode(any()) }
             assertEquals(ShowPairingCodeResult.UNAVAILABLE, event.completionSignal.await())
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `non-initiator desktop initiates fallback WebSocket after grace delay when no inbound session arrives`() =
+        runTest {
+            val deps = TestDeps()
+            // Remote ID < local ID so local is NOT the default WS initiator
+            every { deps.appInfo.appInstanceId } returns "751d52e2-mac"
+            val remoteId = "114057de-office-pc"
+            val initial =
+                createConnectedSyncRuntimeInfo(
+                    appInstanceId = remoteId,
+                    hostAddress = "192.168.19.2",
+                ).copy(platform = Platform(Platform.WINDOWS, "amd64", 64, "11"))
+            deps.stubDbRead(initial)
+            every { deps.wsSessionManager.isConnected(remoteId) } returns false
+            coEvery { deps.syncClientApi.heartbeat(any(), eq(remoteId), any()) } returns
+                SuccessResult(VersionRelation.EQUAL_TO)
+
+            val resolver =
+                deps.createResolver(
+                    nonInitiatorWsFallbackDelayMs = 3_000L,
+                    fallbackScope = backgroundScope,
+                )
+
+            resolver.emitEvent(SyncEvent.Resolve(initial, createTestCallback()))
+            runCurrent()
+            verify(exactly = 0) { deps.wsClientConnector.connectAsync(any(), any(), any()) }
+
+            advanceTimeBy(3_000L)
+            runCurrent()
+            verify(exactly = 1) { deps.wsClientConnector.connectAsync("192.168.19.2", initial.port, remoteId) }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `non-initiator desktop skips fallback WebSocket when inbound session arrives within grace delay`() =
+        runTest {
+            val deps = TestDeps()
+            every { deps.appInfo.appInstanceId } returns "751d52e2-mac"
+            val remoteId = "114057de-office-pc"
+            val initial =
+                createConnectedSyncRuntimeInfo(
+                    appInstanceId = remoteId,
+                    hostAddress = "192.168.19.2",
+                ).copy(platform = Platform(Platform.WINDOWS, "amd64", 64, "11"))
+            deps.stubDbRead(initial)
+            var connected = false
+            every { deps.wsSessionManager.isConnected(remoteId) } answers { connected }
+            coEvery { deps.syncClientApi.heartbeat(any(), eq(remoteId), any()) } returns
+                SuccessResult(VersionRelation.EQUAL_TO)
+
+            val resolver =
+                deps.createResolver(
+                    nonInitiatorWsFallbackDelayMs = 3_000L,
+                    fallbackScope = backgroundScope,
+                )
+
+            resolver.emitEvent(SyncEvent.Resolve(initial, createTestCallback()))
+            runCurrent()
+
+            connected = true
+            advanceTimeBy(3_000L)
+            runCurrent()
+            verify(exactly = 0) { deps.wsClientConnector.connectAsync(any(), any(), any()) }
+        }
+
+    @Test
+    fun `discoverAndConnect promotes paired peer with active WebSocket to CONNECTED with null host`() =
+        runTest {
+            val deps = TestDeps()
+            val peerId = "751d52e2-mac"
+            val disconnected =
+                createSyncRuntimeInfo(
+                    appInstanceId = peerId,
+                    connectState = SyncState.DISCONNECTED,
+                    connectHostAddress = "10.30.112.94",
+                    hostInfoList = listOf(HostInfo(24, "10.30.112.94")),
+                )
+            deps.stubDbRead(disconnected)
+            coEvery { deps.telnetHelper.telnet(any(), any(), any()) } returns null
+            coEvery { deps.telnetHelper.switchHost(any(), any(), any(), any()) } returns null
+            coEvery { deps.secureStore.existCryptPublicKey(peerId) } returns true
+            every { deps.wsSessionManager.isConnected(peerId) } returns true
+            coEvery { deps.wsSessionManager.probe(peerId) } returns true
+
+            val updatedSlot = slot<SyncRuntimeInfo>()
+            coEvery { deps.syncRuntimeInfoDao.updateConnectInfo(capture(updatedSlot)) } returns peerId
+
+            val resolver = deps.createResolver()
+            resolver.emitEvent(SyncEvent.ForceResolve(disconnected, createTestCallback()))
+
+            assertTrue(updatedSlot.isCaptured)
+            assertEquals(SyncState.CONNECTED, updatedSlot.captured.connectState)
+            assertNull(updatedSlot.captured.connectHostAddress)
+            assertNull(updatedSlot.captured.connectNetworkPrefixLength)
         }
 
     private fun extensionPlatform(): Platform =

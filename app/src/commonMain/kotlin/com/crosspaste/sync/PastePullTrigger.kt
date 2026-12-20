@@ -1,5 +1,6 @@
 package com.crosspaste.sync
 
+import com.crosspaste.config.AppConfig
 import com.crosspaste.config.CommonConfigManager
 import com.crosspaste.db.sync.SyncRuntimeInfo
 import com.crosspaste.db.sync.SyncState
@@ -51,20 +52,22 @@ class PastePullTrigger(
             var pullable = emptySet<String>()
             combine(
                 syncManager.realTimeSyncRuntimeInfos,
-                configManager.config.map { it.enableAutoPastePull }.distinctUntilChanged(),
-            ) { syncRuntimeInfos, enabled -> syncRuntimeInfos to enabled }
-                .collect { (syncRuntimeInfos, enabled) ->
+                configManager.config
+                    .map { it.enableAutoPastePull to it.autoPastePullDeniedDevices }
+                    .distinctUntilChanged(),
+            ) { syncRuntimeInfos, _ -> syncRuntimeInfos to configManager.getCurrentConfig() }
+                .collect { (syncRuntimeInfos, config) ->
                     val present = syncRuntimeInfos.map { it.appInstanceId }.toSet()
                     (workers.keys - present).forEach { stopWorker(it) }
 
-                    if (!enabled) {
+                    if (!config.enableAutoPastePull) {
                         workers.keys.toList().forEach { stopWorker(it) }
                         // Re-enabling then counts every connected peer as newly connected
                         pullable = emptySet()
                         return@collect
                     }
 
-                    val nowPullable = syncRuntimeInfos.pullableIds()
+                    val nowPullable = syncRuntimeInfos.pullableIds(config)
                     (nowPullable - pullable).forEach { requestPull(it) }
                     pullable = nowPullable
                 }
@@ -109,6 +112,10 @@ class PastePullTrigger(
         }
     }
 
-    private fun List<SyncRuntimeInfo>.pullableIds(): Set<String> =
-        filter { it.connectState == SyncState.CONNECTED && it.allowReceive }.map { it.appInstanceId }.toSet()
+    private fun List<SyncRuntimeInfo>.pullableIds(config: AppConfig): Set<String> =
+        filter {
+            it.connectState == SyncState.CONNECTED &&
+                it.allowReceive &&
+                config.allowsAutoPastePullFrom(it.appInstanceId)
+        }.map { it.appInstanceId }.toSet()
 }

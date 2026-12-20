@@ -29,17 +29,20 @@ import com.crosspaste.paste.item.CreatePasteItemHelper.createTextPasteItem
 import com.crosspaste.platform.Platform
 import com.crosspaste.secure.SecureMessageProcessor
 import com.crosspaste.secure.SecureStore
+import com.crosspaste.sync.FilePushService
 import com.crosspaste.sync.SyncHandler
 import com.crosspaste.sync.SyncManager
 import com.crosspaste.sync.SyncTestFixtures
 import com.crosspaste.sync.SyncTestFixtures.createConnectedSyncRuntimeInfo
 import com.crosspaste.utils.getJsonUtils
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import java.net.ConnectException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -65,7 +68,9 @@ class SyncPasteTaskExecutorTest {
         val wsSessionManager: WsSessionManager =
             mockk(relaxed = true) {
                 every { isConnected(any()) } returns false
+                every { supportsFilePush(any()) } returns false
             }
+        val filePushService: FilePushService = mockk(relaxed = true)
 
         val config = mockk<AppConfig>(relaxed = true)
 
@@ -85,6 +90,7 @@ class SyncPasteTaskExecutorTest {
         fun createExecutor(
             wsSingleFramePayloadLimit: Long = WS_MAX_FRAME_SIZE,
             wsChunkedPayloadLimit: Long = WS_MAX_PAYLOAD_SIZE,
+            withFilePushService: Boolean = false,
         ): SyncPasteTaskExecutor =
             SyncPasteTaskExecutor(
                 appControl = appControl,
@@ -95,6 +101,7 @@ class SyncPasteTaskExecutorTest {
                 secureStore = secureStore,
                 syncManager = syncManager,
                 wsSessionManager = wsSessionManager,
+                filePushService = if (withFilePushService) filePushService else null,
                 wsSingleFramePayloadLimit = wsSingleFramePayloadLimit,
                 wsChunkedPayloadLimit = wsChunkedPayloadLimit,
             )
@@ -820,5 +827,79 @@ class SyncPasteTaskExecutorTest {
                     any(),
                 )
             }
+        }
+
+    @Test
+    fun doExecuteTask_filePaste_usesEncryptedHttpFilePushWhenPeerSupportsFilePush() =
+        runTest {
+            val deps = TestDeps()
+            val executor = deps.createExecutor(withFilePushService = true)
+            val task = createPasteTask()
+            val filePaste = createMockPasteData(PasteType.IMAGE_TYPE)
+            every { filePaste.isFileType() } returns true
+            val handler = createMockSyncHandler("office-pc", connectHostAddress = "192.168.19.2")
+            every { deps.wsSessionManager.supportsFilePush("office-pc") } returns true
+            coEvery { deps.pasteDao.getNoDeletePasteData(1L) } returns filePaste
+            coEvery { deps.syncManager.getSyncHandlers() } returns mapOf("office-pc" to handler)
+            coEvery {
+                deps.filePushService.pushFiles(eq(filePaste), eq("office-pc"), any(), any())
+            } returns SuccessResult()
+
+            val result = executor.doExecuteTask(task)
+
+            assertTrue(result is SuccessPasteTaskResult)
+            coVerify(exactly = 1) { deps.filePushService.pushFiles(eq(filePaste), eq("office-pc"), any(), any()) }
+            coVerify(exactly = 0) { deps.pasteClientApi.sendPaste(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun doExecuteTask_wsOnlyPeer_sendsDirectlyViaWebSocketWithoutHttp() =
+        runTest {
+            val deps = TestDeps()
+            val executor = deps.createExecutor()
+            val task = createPasteTask()
+            val pasteData = createRealTextPasteData("from-office-pc")
+            val handler = createMockSyncHandler("mac-hub", connectHostAddress = null)
+            every { deps.wsSessionManager.isConnected("mac-hub") } returns true
+            coEvery { deps.pasteDao.getNoDeletePasteData(1L) } returns pasteData
+            coEvery { deps.syncManager.getSyncHandlers() } returns mapOf("mac-hub" to handler)
+            coEvery {
+                deps.wsSessionManager.sendPastePush(eq("mac-hub"), any(), any(), any(), any())
+            } returns WsPayloadSendResult.Sent
+
+            val result = executor.doExecuteTask(task)
+
+            assertTrue(result is SuccessPasteTaskResult)
+            coVerify(exactly = 0) { deps.pasteClientApi.sendPaste(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { deps.wsSessionManager.sendPastePush(eq("mac-hub"), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun doExecuteTask_httpConnectFailure_fallsBackToWebSocketButTimeoutDoesNot() =
+        runTest {
+            val deps = TestDeps()
+            val executor = deps.createExecutor()
+            val pasteData = createRealTextPasteData("hello")
+            val handler = createMockSyncHandler("peer-1", connectHostAddress = "10.30.112.94")
+            every { deps.wsSessionManager.isConnected("peer-1") } returns true
+            coEvery { deps.pasteDao.getNoDeletePasteData(1L) } returns pasteData
+            coEvery { deps.syncManager.getSyncHandlers() } returns mapOf("peer-1" to handler)
+            coEvery {
+                deps.wsSessionManager.sendPastePush(eq("peer-1"), any(), any(), any(), any())
+            } returns WsPayloadSendResult.Sent
+
+            // ConnectException should fall back to active WS
+            coEvery { deps.pasteClientApi.sendPaste(any(), eq("peer-1"), any(), any()) } throws
+                ConnectException("Connection refused")
+            val connectFallback = executor.doExecuteTask(createPasteTask())
+            assertTrue(connectFallback is SuccessPasteTaskResult)
+            coVerify(exactly = 1) { deps.wsSessionManager.sendPastePush(eq("peer-1"), any(), any(), any(), any()) }
+
+            // HttpRequestTimeoutException must NOT fall back to WS (server may have persisted already)
+            coEvery { deps.pasteClientApi.sendPaste(any(), eq("peer-1"), any(), any()) } throws
+                HttpRequestTimeoutException("http://10.30.112.94:13129/sync/paste", 10_000L)
+            val timeoutResult = executor.doExecuteTask(createPasteTask())
+            assertTrue(timeoutResult !is SuccessPasteTaskResult)
+            coVerify(exactly = 1) { deps.wsSessionManager.sendPastePush(eq("peer-1"), any(), any(), any(), any()) }
         }
 }

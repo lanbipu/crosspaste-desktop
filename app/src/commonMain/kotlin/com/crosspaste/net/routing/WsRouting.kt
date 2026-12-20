@@ -1,6 +1,7 @@
 package com.crosspaste.net.routing
 
 import com.crosspaste.app.AppInfo
+import com.crosspaste.config.CommonConfigManager
 import com.crosspaste.net.SyncApi
 import com.crosspaste.net.ws.WS_AUTHENTICATION_TIMEOUT
 import com.crosspaste.net.ws.WsAuthChallenge
@@ -33,6 +34,7 @@ fun Routing.wsRouting(
     secureStore: SecureStore,
     wsSessionManager: WsSessionManager,
     wsMessageHandler: WsMessageHandler,
+    configManager: CommonConfigManager? = null,
 ) {
     val logger = KotlinLogging.logger {}
 
@@ -66,7 +68,7 @@ fun Routing.wsRouting(
             call.request.queryParameters["authVersion"] == WsAuthenticationCodec.VERSION.toString()
         val serverAuthentication =
             if (authenticationRequested) {
-                authenticateWebSocketPeer(appInfo, appInstanceId, secureStore) ?: return@webSocket
+                authenticateWebSocketPeer(appInfo, appInstanceId, secureStore, configManager) ?: return@webSocket
             } else {
                 val remoteAddress = runCatching { call.request.origin.remoteAddress }.getOrNull()
                 if (!isLoopbackAddress(remoteAddress)) {
@@ -123,6 +125,7 @@ private suspend fun DefaultWebSocketServerSession.authenticateWebSocketPeer(
     appInfo: AppInfo,
     appInstanceId: String,
     secureStore: SecureStore,
+    configManager: CommonConfigManager? = null,
 ): WsServerAuthentication? {
     val json = getJsonUtils().JSON
     val processor = runCatching { secureStore.getMessageProcessor(appInstanceId) }.getOrNull()
@@ -136,7 +139,7 @@ private suspend fun DefaultWebSocketServerSession.authenticateWebSocketPeer(
             sessionId = getCodecsUtils().base64Encode(CryptographyRandom.nextBytes(16)),
             nonce = CryptographyRandom.nextBytes(32),
             pairingVersion = appInfo.pairingVersion,
-            capabilities = WsCapability.supported,
+            capabilities = WsCapability.forPeer(configManager?.getCurrentConfig(), appInstanceId),
         )
     rawSession.sendEnvelope(
         WsEnvelope(

@@ -263,6 +263,7 @@ fun desktopNetworkModule(
                 secureStore = get(),
                 wsSessionManager = get(),
                 wsMessageHandler = get(),
+                configManager = get(),
             )
         }
         single<WsMessageHandler> {

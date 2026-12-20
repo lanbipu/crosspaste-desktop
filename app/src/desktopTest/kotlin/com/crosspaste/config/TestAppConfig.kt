@@ -40,7 +40,10 @@ data class TestAppConfig(
     override val enableSyncColor: Boolean = true,
     override val enableRemoteShowPairingCode: Boolean = true,
     override val enableConcealedSync: Boolean = false,
+    override val concealedSyncAllowedDevices: String = "[]",
+    override val concealedSyncDeniedDevices: String = "[]",
     override val enableAutoPastePull: Boolean = true,
+    override val autoPastePullDeniedDevices: String = "[]",
     override val enableAutoPullWriteClipboard: Boolean = false,
     override val receiveImageOnly: Boolean = false,
     override val receiveImageAndFileOnly: Boolean = false,
@@ -53,6 +56,10 @@ data class TestAppConfig(
         when (key) {
             "enableRemoteShowPairingCode" -> copy(enableRemoteShowPairingCode = toBoolean(value))
             "enableAutoPastePull" -> copy(enableAutoPastePull = toBoolean(value))
+            "autoPastePullDeniedDevices" -> copy(autoPastePullDeniedDevices = AppConfig.toString(value))
+            "enableConcealedSync" -> copy(enableConcealedSync = toBoolean(value))
+            "concealedSyncAllowedDevices" -> copy(concealedSyncAllowedDevices = AppConfig.toString(value))
+            "concealedSyncDeniedDevices" -> copy(concealedSyncDeniedDevices = AppConfig.toString(value))
             "enableAutoPullWriteClipboard" -> copy(enableAutoPullWriteClipboard = toBoolean(value))
             "receiveImageOnly" -> copy(receiveImageOnly = toBoolean(value))
             "receiveImageAndFileOnly" -> copy(receiveImageAndFileOnly = toBoolean(value))

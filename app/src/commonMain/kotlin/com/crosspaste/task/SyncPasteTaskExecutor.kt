@@ -26,6 +26,7 @@ import com.crosspaste.net.ws.WsSessionManager
 import com.crosspaste.paste.PasteData
 import com.crosspaste.paste.item.PasteFiles
 import com.crosspaste.secure.SecureStore
+import com.crosspaste.sync.FilePushService
 import com.crosspaste.sync.SyncHandler
 import com.crosspaste.sync.SyncManager
 import com.crosspaste.sync.isSyncEnabledForType
@@ -36,6 +37,11 @@ import com.crosspaste.utils.getJsonUtils
 import com.crosspaste.utils.ioDispatcher
 import com.crosspaste.utils.namedScope
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.http.URLBuilder
+import io.ktor.util.network.UnresolvedAddressException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlin.collections.filter
@@ -49,6 +55,7 @@ class SyncPasteTaskExecutor(
     private val secureStore: SecureStore,
     private val syncManager: SyncManager,
     private val wsSessionManager: WsSessionManager,
+    private val filePushService: FilePushService? = null,
     private val wsSingleFramePayloadLimit: Long = WS_MAX_FRAME_SIZE,
     private val wsChunkedPayloadLimit: Long = WS_MAX_PAYLOAD_SIZE,
 ) : SingleTypeTaskExecutor {
@@ -198,6 +205,14 @@ class SyncPasteTaskExecutor(
 
         /** Chrome extension total files size limit (32MB). */
         const val EXTENSION_MAX_TOTAL_FILE_SIZE: Long = 32L * 1024 * 1024
+
+        private val TRANSPORT_CONNECT_ERROR_NAMES: Set<String> =
+            setOf(
+                "ConnectException",
+                "NoRouteToHostException",
+                "ConnectTimeoutException",
+                "UnresolvedAddressException",
+            )
     }
 
     private suspend fun syncPasteToTarget(
@@ -247,25 +262,82 @@ class SyncPasteTaskExecutor(
                 )
         }
 
-        // 2. Regular devices prefer HTTP (supports concurrent chunk transfer for large files)
+        // 2. Active WebSocket-only peer (no reachable HTTP host address): send directly over WS
+        if (syncRuntimeInfo.connectHostAddress == null && wsSessionManager.isConnected(targetAppInstanceId)) {
+            return trySendViaWebSocket(targetAppInstanceId, pasteData, isExtensionTarget = false, seenAppInstanceIds)
+                ?: createFailureResult(
+                    StandardErrorCode.SYNC_PASTE_ERROR,
+                    "WebSocket send failed for WS-only peer $handlerKey",
+                )
+        }
+
+        // 3. Regular devices prefer HTTP (supports concurrent chunk transfer for large files)
         val hostAddress = handler.getConnectHostAddress()
         if (hostAddress != null) {
             val hostAndPort = HostAndPort(hostAddress, port)
-            return pasteClientApi.sendPaste(
-                pasteData,
-                targetAppInstanceId,
-                seenAppInstanceIds,
+            val toUrl: URLBuilder.() -> Unit = { buildUrl(hostAndPort) }
+
+            // Use application-layer encrypted HTTP file push when the peer advertises FILE_PUSH,
+            // so one-way reachable peers (e.g. Mac -> WG peer) never need to connect back to pull files.
+            if (pasteData.isFileType() &&
+                filePushService != null &&
+                wsSessionManager.supportsFilePush(targetAppInstanceId)
             ) {
-                buildUrl(hostAndPort)
+                val pushResult =
+                    filePushService.pushFiles(
+                        pasteData = pasteData,
+                        targetAppInstanceId = targetAppInstanceId,
+                        toUrl = toUrl,
+                        seenAppInstanceIds = seenAppInstanceIds,
+                    )
+                if (pushResult is SuccessResult) {
+                    return pushResult
+                }
+                if (pushResult is FailureResult &&
+                    pushResult.exception.match(StandardErrorCode.SYNC_NOT_ALLOW_RECEIVE_BY_USER)
+                ) {
+                    return SuccessResult()
+                }
+                return pushResult
+            }
+
+            return try {
+                pasteClientApi.sendPaste(
+                    pasteData,
+                    targetAppInstanceId,
+                    seenAppInstanceIds,
+                    toUrl,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (isTransportConnectFailure(e) && wsSessionManager.isConnected(targetAppInstanceId)) {
+                    logger.warn(e) {
+                        "HTTP connect failed to $targetAppInstanceId at $hostAddress:$port, falling back to WebSocket"
+                    }
+                    trySendViaWebSocket(targetAppInstanceId, pasteData, isExtensionTarget = false, seenAppInstanceIds)
+                        ?: throw e
+                } else {
+                    throw e
+                }
             }
         }
 
-        // 3. No host address — fall back to WebSocket
+        // 4. No host address — fall back to WebSocket
         return trySendViaWebSocket(targetAppInstanceId, pasteData, isExtensionTarget = false, seenAppInstanceIds)
             ?: createFailureResult(
                 StandardErrorCode.CANT_GET_SYNC_ADDRESS,
                 "Failed to get connect host address by $handlerKey and WebSocket unavailable",
             )
+    }
+
+    private fun isTransportConnectFailure(error: Throwable): Boolean {
+        if (error is HttpRequestTimeoutException) return false
+        return generateSequence(error) { it.cause }.any { cause ->
+            cause is ConnectTimeoutException ||
+                cause is UnresolvedAddressException ||
+                cause::class.simpleName in TRANSPORT_CONNECT_ERROR_NAMES
+        }
     }
 
     private suspend fun trySendViaWebSocket(

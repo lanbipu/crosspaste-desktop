@@ -1,6 +1,7 @@
 package com.crosspaste.config
 
 import com.crosspaste.paste.PasteType
+import kotlinx.serialization.json.Json
 
 interface AppConfig {
     val language: String
@@ -64,10 +65,40 @@ interface AppConfig {
     val enableConcealedSync: Boolean
         get() = false
 
+    // Optional JSON array of peer appInstanceIds allowed for concealed sync.
+    // When non-empty, only listed devices are permitted (default-deny for others).
+    val concealedSyncAllowedDevices: String
+        get() = "[]"
+
+    // JSON array of peer appInstanceIds explicitly denied concealed sync in both
+    // send and receive directions (takes precedence over concealedSyncAllowedDevices).
+    val concealedSyncDeniedDevices: String
+        get() = "[]"
+
     // Catch up on a trusted peer's pastes (missed while disconnected) through the
     // incremental pull cursor whenever that peer becomes CONNECTED
     val enableAutoPastePull: Boolean
         get() = true
+
+    // JSON array of peer appInstanceIds excluded from automatic history catch-up pulls.
+    val autoPastePullDeniedDevices: String
+        get() = "[]"
+
+    fun allowsConcealedSyncForDevice(appInstanceId: String): Boolean {
+        if (!enableConcealedSync) return false
+        val normalizedId = appInstanceId.trim().lowercase()
+        val denied = parseDeviceIdSet(concealedSyncDeniedDevices) ?: return false
+        if (normalizedId in denied) return false
+        val allowed = parseDeviceIdSet(concealedSyncAllowedDevices) ?: return false
+        return allowed.isEmpty() || normalizedId in allowed
+    }
+
+    fun allowsAutoPastePullFrom(appInstanceId: String): Boolean {
+        if (!enableAutoPastePull) return false
+        val normalizedId = appInstanceId.trim().lowercase()
+        val denied = parseDeviceIdSet(autoPastePullDeniedDevices) ?: return false
+        return normalizedId !in denied
+    }
 
     // Whether the newest paste fetched by a catch-up pull also replaces the
     // system clipboard. Off by default: a catch-up runs in the background on
@@ -135,5 +166,13 @@ interface AppConfig {
             }
 
         fun toString(any: Any): String = any.toString()
+
+        internal fun parseDeviceIdSet(raw: String): Set<String>? =
+            runCatching {
+                Json
+                    .decodeFromString<List<String>>(raw)
+                    .mapNotNull { id -> id.trim().lowercase().takeIf { it.isNotEmpty() } }
+                    .toSet()
+            }.getOrNull()
     }
 }

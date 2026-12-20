@@ -68,6 +68,7 @@ data class DesktopAppConfig(
     val pastePanelButtonSize: String = "normal",
     val enableClipboardRelay: Boolean = false,
     override val enableAutoPastePull: Boolean = true,
+    override val autoPastePullDeniedDevices: String = "[]",
     override val enableAutoPullWriteClipboard: Boolean = false,
     override val receiveImageOnly: Boolean = false,
     override val receiveImageAndFileOnly: Boolean = false,
@@ -82,6 +83,8 @@ data class DesktopAppConfig(
     override val enableSyncColor: Boolean = true,
     override val enableRemoteShowPairingCode: Boolean = true,
     override val enableConcealedSync: Boolean = false,
+    override val concealedSyncAllowedDevices: String = "[]",
+    override val concealedSyncDeniedDevices: String = "[]",
     // MCP server
     val enableMcpServer: Boolean = false,
     val mcpServerPort: Int = 0,
@@ -193,6 +196,8 @@ data class DesktopAppConfig(
             useNetworkInterfaces = if (key == "useNetworkInterfaces") toString(value) else useNetworkInterfaces,
             enableClipboardRelay = if (key == "enableClipboardRelay") toBoolean(value) else enableClipboardRelay,
             enableAutoPastePull = if (key == "enableAutoPastePull") toBoolean(value) else enableAutoPastePull,
+            autoPastePullDeniedDevices =
+                if (key == "autoPastePullDeniedDevices") toString(value) else autoPastePullDeniedDevices,
             enableAutoPullWriteClipboard =
                 if (key == "enableAutoPullWriteClipboard") toBoolean(value) else enableAutoPullWriteClipboard,
             receiveImageOnly = if (key == "receiveImageOnly") toBoolean(value) else receiveImageOnly,
@@ -223,6 +228,10 @@ data class DesktopAppConfig(
                     enableRemoteShowPairingCode
                 },
             enableConcealedSync = if (key == "enableConcealedSync") toBoolean(value) else enableConcealedSync,
+            concealedSyncAllowedDevices =
+                if (key == "concealedSyncAllowedDevices") toString(value) else concealedSyncAllowedDevices,
+            concealedSyncDeniedDevices =
+                if (key == "concealedSyncDeniedDevices") toString(value) else concealedSyncDeniedDevices,
             enableMcpServer = if (key == "enableMcpServer") toBoolean(value) else enableMcpServer,
             mcpServerPort = if (key == "mcpServerPort") toInt(value) else mcpServerPort,
             networkBlockingDismissedFingerprint =

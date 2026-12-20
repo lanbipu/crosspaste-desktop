@@ -31,9 +31,15 @@ import com.crosspaste.utils.DateUtils.nowEpochMilliseconds
 import com.crosspaste.utils.HostAndPort
 import com.crosspaste.utils.StripedMutex
 import com.crosspaste.utils.buildUrl
+import com.crosspaste.utils.ioDispatcher
+import com.crosspaste.utils.namedScope
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.util.collections.ConcurrentMap
 import io.ktor.util.collections.ConcurrentSet
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
 class SyncResolver(
@@ -53,11 +59,19 @@ class SyncResolver(
     private val tokenCache: TokenCacheApi,
     private val wsClientConnector: WsClientConnector,
     private val wsSessionManager: WsSessionManager,
+    private val nonInitiatorWsFallbackDelayMs: Long = DEFAULT_NON_INITIATOR_WS_FALLBACK_DELAY_MS,
+    private val fallbackScope: CoroutineScope = namedScope(ioDispatcher, "SyncResolverWsFallback"),
 ) : SyncResolverApi {
+
+    companion object {
+        const val DEFAULT_NON_INITIATOR_WS_FALLBACK_DELAY_MS: Long = 3_000L
+    }
 
     private val logger = KotlinLogging.logger {}
 
     private val deviceMutex = StripedMutex()
+
+    private val nonInitiatorWsFallbackJobs: MutableMap<String, Job> = ConcurrentMap()
 
     private data class HeartbeatAdvertiseKey(
         val peerHost: String,
@@ -167,6 +181,7 @@ class SyncResolver(
                     }
 
                     is SyncEvent.MarkExit -> {
+                        cancelNonInitiatorWsFallback(syncRuntimeInfo.appInstanceId)
                         syncDeviceManager.markExit(syncRuntimeInfo)
                         // No more heartbeats will come to clear this on failure; drop it now
                         // so the entry can't linger after a graceful exit (a reconnect starts
@@ -176,6 +191,7 @@ class SyncResolver(
                     }
 
                     is SyncEvent.RemoveDevice -> {
+                        cancelNonInitiatorWsFallback(syncRuntimeInfo.appInstanceId)
                         syncDeviceManager.removeDevice(syncRuntimeInfo)
                         lastHeartbeatAdvertised.remove(syncRuntimeInfo.appInstanceId)
                         pendingHeartbeatAdvertise.remove(syncRuntimeInfo.appInstanceId)
@@ -313,6 +329,8 @@ class SyncResolver(
 
         val result =
             discoverReachableHost() ?: run {
+                tryPromoteActiveWebSocket(callback)?.let { return it }
+                cancelNonInitiatorWsFallback(appInstanceId)
                 // Log + persist only on the transition into DISCONNECTED. Re-writing
                 // DISCONNECTED every poll bumps modifyTime, re-emits the DB flow, and
                 // churns the handler; re-logging it floods the log. Kept at INFO (not
@@ -378,6 +396,8 @@ class SyncResolver(
                 }
 
                 else -> {
+                    tryPromoteActiveWebSocket(callback)?.let { return it }
+                    cancelNonInitiatorWsFallback(appInstanceId)
                     // Persist DISCONNECTED at the address we actually tried, not the
                     // stale snapshot's connectHostAddress. Reverting to the old address
                     // here makes connectHostAddress oscillate (CONNECTING@new ->
@@ -460,6 +480,7 @@ class SyncResolver(
             if (!wsSessionManager.supportsHeartbeatAck(appInstanceId) ||
                 wsSessionManager.probe(appInstanceId)
             ) {
+                cancelNonInitiatorWsFallback(appInstanceId)
                 if (appInstanceId in pendingHeartbeatAdvertise) {
                     connectHostAddress?.let { host ->
                         flushPendingHeartbeatAdvertise(host, port, appInstanceId)
@@ -580,7 +601,10 @@ class SyncResolver(
         host: String,
         port: Int,
     ) {
-        if (wsSessionManager.isConnected(appInstanceId)) return
+        if (wsSessionManager.isConnected(appInstanceId)) {
+            cancelNonInitiatorWsFallback(appInstanceId)
+            return
+        }
 
         if (!WsConnectionPolicy.shouldInitiate(
                 localAppInstanceId = appInfo.appInstanceId,
@@ -589,12 +613,72 @@ class SyncResolver(
                 remotePlatform = platform,
             )
         ) {
-            logger.debug { "WebSocket: not initiator for $appInstanceId, waiting for inbound" }
+            if (localPlatform.isDesktop() && platform.isDesktop() && nonInitiatorWsFallbackDelayMs >= 0L) {
+                scheduleNonInitiatorWsFallback(appInstanceId, host, port)
+            } else {
+                logger.debug { "WebSocket: not initiator for $appInstanceId, waiting for inbound" }
+            }
             return
         }
 
+        cancelNonInitiatorWsFallback(appInstanceId)
         logger.info { "Attempting WebSocket upgrade to $appInstanceId at $host:$port" }
         wsClientConnector.connectAsync(host, port, appInstanceId)
+    }
+
+    private fun scheduleNonInitiatorWsFallback(
+        appInstanceId: String,
+        host: String,
+        port: Int,
+    ) {
+        cancelNonInitiatorWsFallback(appInstanceId)
+        lateinit var job: Job
+        job =
+            fallbackScope.launch {
+                try {
+                    if (nonInitiatorWsFallbackDelayMs > 0L) {
+                        delay(nonInitiatorWsFallbackDelayMs)
+                    }
+                    deviceMutex.withLock(appInstanceId) {
+                        if (wsSessionManager.isConnected(appInstanceId)) return@withLock
+                        val latest = syncRuntimeInfoDao.getSyncRuntimeInfo(appInstanceId) ?: return@withLock
+                        if (latest.connectState != SyncState.CONNECTED ||
+                            latest.connectHostAddress != host ||
+                            latest.port != port ||
+                            !latest.platform.isDesktop()
+                        ) {
+                            return@withLock
+                        }
+                        logger.info {
+                            "WebSocket: no inbound session from $appInstanceId after " +
+                                "${nonInitiatorWsFallbackDelayMs}ms, initiating fallback WS to $host:$port"
+                        }
+                        wsClientConnector.connectAsync(host, port, appInstanceId)
+                    }
+                } finally {
+                    nonInitiatorWsFallbackJobs.remove(appInstanceId, job)
+                }
+            }
+        nonInitiatorWsFallbackJobs[appInstanceId] = job
+    }
+
+    private fun cancelNonInitiatorWsFallback(appInstanceId: String) {
+        nonInitiatorWsFallbackJobs.remove(appInstanceId)?.cancel()
+    }
+
+    private suspend fun SyncRuntimeInfo.tryPromoteActiveWebSocket(callback: ResolveCallback): Int? {
+        if (platform.isExtension()) return null
+        if (!secureStore.existCryptPublicKey(appInstanceId)) return null
+        if (!wsSessionManager.isConnected(appInstanceId)) return null
+        if (!wsSessionManager.probe(appInstanceId)) return null
+        cancelNonInitiatorWsFallback(appInstanceId)
+        logger.info { "$appInstanceId unreachable via HTTP, using active WebSocket session" }
+        callback.updateVersionRelation(VersionRelation.EQUAL_TO)
+        return updateConnectState(
+            state = SyncState.CONNECTED,
+            hostAddress = null,
+            networkPrefixLength = null,
+        )
     }
 
     // ──────────────────────────────────────────────────────────────

@@ -135,6 +135,11 @@ class WsSessionManager {
                 WsCapability.PASTE_PUSH_ACK in session.peerCapabilities
         } == true
 
+    fun supportsFilePush(appInstanceId: String): Boolean =
+        sessions[appInstanceId]?.let { session ->
+            session.isActive && WsCapability.FILE_PUSH in session.peerCapabilities
+        } == true
+
     suspend fun probe(
         appInstanceId: String,
         timeoutMs: Long = WsSession.PING_TIMEOUT_MS,

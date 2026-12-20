@@ -233,4 +233,26 @@ class PastePullTriggerTest {
             assertTrue(!finished)
             coVerify(exactly = 1) { pastePullService.pullDevice(peer, any()) }
         }
+
+    @Test
+    fun `skips peers listed in autoPastePullDeniedDevices`() =
+        runTest {
+            val allowedPeer = "personal-peer"
+            val deniedPeer = "office-peer"
+            val h =
+                harness(
+                    initial =
+                        listOf(
+                            info(SyncState.CONNECTED, appInstanceId = allowedPeer),
+                            info(SyncState.CONNECTED, appInstanceId = deniedPeer),
+                        ),
+                )
+            h.configManager.updateConfig("autoPastePullDeniedDevices", "[\"$deniedPeer\"]")
+
+            h.service.start()
+            runCurrent()
+
+            coVerify(exactly = 1) { h.pastePullService.pullDevice(allowedPeer) }
+            coVerify(exactly = 0) { h.pastePullService.pullDevice(deniedPeer) }
+        }
 }

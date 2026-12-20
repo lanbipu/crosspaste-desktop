@@ -40,6 +40,9 @@ class WsMessageHandlerTest {
         writeResult: Result<Unit?> = Result.success(Unit),
         receiveImageOnly: Boolean = false,
         receiveImageAndFileOnly: Boolean = false,
+        enableConcealedSync: Boolean = true,
+        concealedSyncAllowedDevices: String = "[]",
+        concealedSyncDeniedDevices: String = "[]",
         concealedWritten: Boolean = true,
     ) {
         val appControl = mockk<AppControl>(relaxed = true)
@@ -49,6 +52,9 @@ class WsMessageHandlerTest {
                     TestAppConfig(
                         receiveImageOnly = receiveImageOnly,
                         receiveImageAndFileOnly = receiveImageAndFileOnly,
+                        enableConcealedSync = enableConcealedSync,
+                        concealedSyncAllowedDevices = concealedSyncAllowedDevices,
+                        concealedSyncDeniedDevices = concealedSyncDeniedDevices,
                     )
             }
         val pasteboardService = mockk<PasteboardService>(relaxed = true)
@@ -474,6 +480,9 @@ class WsMessageHandlerTest {
                 Fixture(peer, allowReceive = false) to concealedPush(),
                 Fixture(peer, appReceiveEnabled = false) to concealedPush(),
                 Fixture(peer, receiveImageAndFileOnly = true) to concealedPush(),
+                Fixture(peer, enableConcealedSync = false) to concealedPush(),
+                Fixture(peer, concealedSyncDeniedDevices = "[\"$peer\"]") to concealedPush(),
+                Fixture(peer, concealedSyncAllowedDevices = "[\"other-peer\"]") to concealedPush(),
             ).forEach { (fixture, envelope) ->
                 fixture.handler.handleMessage(peer, envelope)
 

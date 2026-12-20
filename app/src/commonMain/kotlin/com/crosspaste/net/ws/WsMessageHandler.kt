@@ -251,6 +251,9 @@ class WsMessageHandler(
         if (!appControl.isReceiveEnabled()) return "Receiving disabled by app"
         if (!envelope.encrypted) return "Concealed text must be encrypted"
         val config = lazyConfigManager?.value?.getCurrentConfig()
+        if (config != null && !config.allowsConcealedSyncForDevice(appInstanceId)) {
+            return "Concealed sync disabled for device"
+        }
         if (config != null && !config.acceptsRemotePasteType(PasteType.TEXT_TYPE)) return "Text not accepted"
 
         val text =

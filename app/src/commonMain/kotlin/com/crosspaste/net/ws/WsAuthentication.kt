@@ -1,5 +1,6 @@
 package com.crosspaste.net.ws
 
+import com.crosspaste.config.AppConfig
 import com.crosspaste.pairing.v3.CanonicalWriter
 import com.crosspaste.secure.SecureMessageProcessor
 import com.crosspaste.serializer.Base64ByteArraySerializer
@@ -46,8 +47,19 @@ object WsCapability {
     const val HEARTBEAT_ACK = "heartbeat_ack"
 
     const val CONCEALED_PUSH = "concealed_push"
+    const val FILE_PUSH = "file_push"
 
-    val supported: Set<String> = setOf(PASTE_PUSH_ACK, HEARTBEAT_ACK, CONCEALED_PUSH)
+    val supported: Set<String> = setOf(PASTE_PUSH_ACK, HEARTBEAT_ACK, CONCEALED_PUSH, FILE_PUSH)
+
+    fun forPeer(
+        config: AppConfig?,
+        peerAppInstanceId: String,
+    ): Set<String> =
+        if (config != null && !config.allowsConcealedSyncForDevice(peerAppInstanceId)) {
+            supported - CONCEALED_PUSH
+        } else {
+            supported
+        }
 }
 
 class WsAuthenticationContext(

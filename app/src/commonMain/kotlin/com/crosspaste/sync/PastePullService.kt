@@ -121,6 +121,7 @@ class PastePullService(
         handler.currentSyncRuntimeInfo.let {
             it.connectState == SyncState.CONNECTED &&
                 it.allowReceive &&
-                handler.currentVersionRelation == VersionRelation.EQUAL_TO
+                handler.currentVersionRelation == VersionRelation.EQUAL_TO &&
+                pasteboardService.configManager.getCurrentConfig().allowsAutoPastePullFrom(it.appInstanceId)
         }
 }

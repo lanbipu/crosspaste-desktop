@@ -64,16 +64,19 @@ class ConcealedTextSender(
         }
     }
 
-    private fun eligibleTargets(): Set<String> =
-        syncManager
+    private fun eligibleTargets(): Set<String> {
+        val config = configManager.getCurrentConfig()
+        return syncManager
             .getSyncHandlers()
             .filter { (appInstanceId, handler) ->
                 val info = handler.currentSyncRuntimeInfo
                 info.allowSend &&
                     info.connectState == SyncState.CONNECTED &&
                     handler.currentVersionRelation == VersionRelation.EQUAL_TO &&
+                    config.allowsConcealedSyncForDevice(appInstanceId) &&
                     wsSessionManager.supportsConcealedPush(appInstanceId)
             }.keys
+    }
 
     private suspend fun sendTo(
         targetAppInstanceId: String,

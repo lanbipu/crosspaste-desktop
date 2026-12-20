@@ -162,6 +162,7 @@ open class DefaultServerModule(
                     secureStore,
                     wsSessionManager,
                     wsMessageHandler,
+                    configManager,
                 )
             }
         }
